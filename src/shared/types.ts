@@ -24,9 +24,19 @@ export interface Account {
   createdAt: string
 }
 
+/** A project of an organisation: a named group of repositories (e.g. "Site e-commerce" = front + API + admin). */
+export interface Project {
+  id: string
+  accountId: string
+  name: string
+  createdAt: string
+}
+
 export interface RepoConfig {
   id: string
   accountId: string
+  /** null = not assigned to any project. */
+  projectId: string | null
   url: string
   provider: Provider
   /** Host of the git server, e.g. github.com, used to find an access token. */
@@ -207,6 +217,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export interface AppState {
   accounts: Account[]
+  projects: Project[]
   repos: RepoConfig[]
   status: Record<string, RepoStatus>
   settings: Settings
@@ -227,6 +238,7 @@ export interface BranchList {
 
 export interface AddRepoInput {
   accountId: string
+  projectId?: string | null
   url: string
   branch: string | null
 }

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type {
   Account,
   AddRepoInput,
+  Project,
   AnalysisReport,
   AppState,
   BranchList,
@@ -48,6 +49,7 @@ export class DepWatchService {
     const s = this.state
     return {
       accounts: s.accounts,
+      projects: s.projects,
       repos: s.repos,
       status: s.status,
       settings: s.settings,
@@ -83,8 +85,45 @@ export class DepWatchService {
 
   async deleteAccount(id: string): Promise<void> {
     for (const r of this.state.repos.filter((x) => x.accountId === id)) await this.deleteRepo(r.id)
+    this.state.projects = this.state.projects.filter((p) => p.accountId !== id)
     this.state.accounts = this.state.accounts.filter((a) => a.id !== id)
     this.changed()
+  }
+
+  // ---------- projects ----------
+
+  createProject(accountId: string, name: string): Project {
+    if (!this.state.accounts.some((a) => a.id === accountId)) throw new Error('Organisation introuvable')
+    const clean = cleanName(name)
+    if (this.state.projects.some((p) => p.accountId === accountId && p.name.toLowerCase() === clean.toLowerCase()))
+      throw new Error('Un projet porte déjà ce nom dans cette organisation')
+    const project: Project = { id: randomUUID(), accountId, name: clean, createdAt: new Date().toISOString() }
+    this.state.projects.push(project)
+    this.changed()
+    return project
+  }
+
+  renameProject(id: string, name: string): void {
+    const p = this.state.projects.find((x) => x.id === id)
+    if (!p) throw new Error('Projet introuvable')
+    const clean = cleanName(name)
+    if (this.state.projects.some((x) => x.id !== id && x.accountId === p.accountId && x.name.toLowerCase() === clean.toLowerCase()))
+      throw new Error('Un projet porte déjà ce nom dans cette organisation')
+    p.name = clean
+    this.changed()
+  }
+
+  /** Deleting a project keeps its repositories: they simply become "sans projet". */
+  deleteProject(id: string): void {
+    this.state.projects = this.state.projects.filter((p) => p.id !== id)
+    for (const r of this.state.repos) if (r.projectId === id) r.projectId = null
+    this.changed()
+  }
+
+  private checkProject(accountId: string, projectId: string | null | undefined): string | null {
+    if (!projectId) return null
+    if (!this.state.projects.some((p) => p.id === projectId && p.accountId === accountId)) throw new Error('Projet introuvable')
+    return projectId
   }
 
   // ---------- repositories ----------
@@ -110,6 +149,7 @@ export class DepWatchService {
     const repo: RepoConfig = {
       id: randomUUID(),
       accountId: input.accountId,
+      projectId: this.checkProject(input.accountId, input.projectId),
       url: parsed.url,
       provider: parsed.provider,
       host: parsed.host,
@@ -124,8 +164,9 @@ export class DepWatchService {
     return repo
   }
 
-  updateRepo(id: string, patch: { branch?: string | null; name?: string }): void {
+  updateRepo(id: string, patch: { branch?: string | null; name?: string; projectId?: string | null }): void {
     const repo = this.repo(id)
+    if (patch.projectId !== undefined) repo.projectId = this.checkProject(repo.accountId, patch.projectId)
     let resync = false
     if (patch.branch !== undefined) {
       const b = cleanBranch(patch.branch)
@@ -192,8 +233,10 @@ export class DepWatchService {
     this.pump()
   }
 
-  syncAll(accountId?: string): number {
-    const repos = this.state.repos.filter((r) => !accountId || r.accountId === accountId)
+  syncAll(accountId?: string, projectId?: string): number {
+    const repos = this.state.repos.filter(
+      (r) => (!accountId || r.accountId === accountId) && (!projectId || r.projectId === projectId)
+    )
     for (const r of repos) this.enqueue(r.id)
     return repos.length
   }

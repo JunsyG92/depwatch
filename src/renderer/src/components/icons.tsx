@@ -15,6 +15,7 @@ const paths = {
   pencil: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4',
   chevron: 'M9 6l6 6-6 6',
   alert: 'M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
   close: 'M6 6l12 12M18 6L6 18'
 } as const
 

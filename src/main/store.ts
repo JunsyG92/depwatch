@@ -2,12 +2,13 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { DEFAULT_SETTINGS, type Account, type AnalysisReport, type RepoConfig, type RepoStatus, type Settings } from '@shared/types'
+import { DEFAULT_SETTINGS, type Account, type AnalysisReport, type Project, type RepoConfig, type RepoStatus, type Settings } from '@shared/types'
 import type { CacheStore } from './core/http'
 
 export interface PersistedState {
   version: 1
   accounts: Account[]
+  projects: Project[]
   repos: RepoConfig[]
   status: Record<string, RepoStatus>
   settings: Settings
@@ -17,7 +18,7 @@ export interface PersistedState {
 }
 
 function emptyState(): PersistedState {
-  return { version: 1, accounts: [], repos: [], status: {}, settings: { ...DEFAULT_SETTINGS }, tokens: {} }
+  return { version: 1, accounts: [], projects: [], repos: [], status: {}, settings: { ...DEFAULT_SETTINGS }, tokens: {} }
 }
 
 async function atomicWrite(file: string, data: string): Promise<void> {
@@ -39,6 +40,8 @@ export class Store {
       try {
         const loaded = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<PersistedState>
         this.state = { ...emptyState(), ...loaded, settings: { ...DEFAULT_SETTINGS, ...(loaded.settings ?? {}) } }
+        // Data saved before projects existed.
+        for (const r of this.state.repos) r.projectId ??= null
         // A crash during a pull must not leave a repository stuck as "busy".
         for (const s of Object.values(this.state.status)) delete s.busy
       } catch {

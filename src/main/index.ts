@@ -266,11 +266,15 @@ function registerIpc(): void {
   handle('account:create', (name: unknown) => service.createAccount(str(name, 'nom')))
   handle('account:rename', (id: unknown, name: unknown) => service.renameAccount(str(id, 'id'), str(name, 'nom')))
   handle('account:delete', (id: unknown) => service.deleteAccount(str(id, 'id')))
+  handle('project:create', (accountId: unknown, name: unknown) => service.createProject(str(accountId, 'id'), str(name, 'nom')))
+  handle('project:rename', (id: unknown, name: unknown) => service.renameProject(str(id, 'id'), str(name, 'nom')))
+  handle('project:delete', (id: unknown) => service.deleteProject(str(id, 'id')))
   handle('repo:branches', (url: unknown) => service.listBranches(str(url, 'url')))
   handle('repo:add', (input: unknown) => {
     const i = (input ?? {}) as Record<string, unknown>
     return service.addRepo({
       accountId: str(i.accountId, 'organisation'),
+      projectId: i.projectId === null || i.projectId === undefined ? null : str(i.projectId, 'projet'),
       url: str(i.url, 'url'),
       branch: i.branch === null || i.branch === undefined ? null : str(i.branch, 'branche')
     })
@@ -279,12 +283,15 @@ function registerIpc(): void {
     const p = (patch ?? {}) as Record<string, unknown>
     service.updateRepo(str(id, 'id'), {
       branch: p.branch === undefined ? undefined : p.branch === null ? null : str(p.branch, 'branche'),
-      name: p.name === undefined ? undefined : str(p.name, 'nom')
+      name: p.name === undefined ? undefined : str(p.name, 'nom'),
+      projectId: p.projectId === undefined ? undefined : p.projectId === null ? null : str(p.projectId, 'projet')
     })
   })
   handle('repo:delete', (id: unknown) => service.deleteRepo(str(id, 'id')))
   handle('repo:sync', (id: unknown) => service.enqueue(str(id, 'id')))
-  handle('repo:syncAll', (accountId: unknown) => service.syncAll(accountId === undefined ? undefined : str(accountId, 'id')))
+  handle('repo:syncAll', (accountId: unknown, projectId: unknown) =>
+    service.syncAll(accountId === undefined ? undefined : str(accountId, 'id'), projectId === undefined ? undefined : str(projectId, 'id'))
+  )
   handle('repo:report', (id: unknown) => service.getReport(str(id, 'id')))
   handle('settings:update', (patch: unknown) => {
     const s = service.updateSettings((patch ?? {}) as Partial<Settings>)

@@ -45,6 +45,8 @@ export function RepoDetail({ state, repoId, go }: { state: AppState; repoId: str
 
   if (!repo) return null
   const account = state.accounts.find((a) => a.id === repo.accountId)
+  const project = state.projects.find((p) => p.id === repo.projectId)
+  const accountProjects = state.projects.filter((p) => p.accountId === repo.accountId).sort((a, b) => a.name.localeCompare(b.name))
   const s = report?.summary
   const web = webUrl(repo.url)
 
@@ -54,6 +56,11 @@ export function RepoDetail({ state, repoId, go }: { state: AppState; repoId: str
         <button className="link-btn" onClick={() => go({ kind: 'account', id: repo.accountId })}>
           {account?.name}
         </button>{' '}
+        {project && (
+          <>
+            / <span>{project.name}</span>{' '}
+          </>
+        )}
         / <span>{repo.name}</span>
       </div>
       <header className="page-header">
@@ -72,6 +79,22 @@ export function RepoDetail({ state, repoId, go }: { state: AppState; repoId: str
               dernier pull : <strong>{relativeTime(st?.lastPullAt)}</strong>
             </span>
             {st?.lastScanAt && <span title={dateTime(st.lastScanAt)}>analysé {relativeTime(st.lastScanAt)}</span>}
+            {accountProjects.length > 0 && (
+              <label className="inline-select">
+                Projet
+                <select
+                  value={repo.projectId ?? ''}
+                  onChange={(e) => void api(window.depwatch.updateRepo(repoId, { projectId: e.target.value || null }), 'Projet mis à jour')}
+                >
+                  <option value="">Sans projet</option>
+                  {accountProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             {web && (
               <button className="link-btn" onClick={() => void window.depwatch.openExternal(web)}>
                 ouvrir sur {repo.provider === 'gitlab' ? 'GitLab' : repo.provider === 'github' ? 'GitHub' : repo.host} <Icon name="external" />
@@ -100,7 +123,12 @@ export function RepoDetail({ state, repoId, go }: { state: AppState; repoId: str
 
       {st?.lastPullOk === false && (
         <div className="banner danger">
-          Dernier pull en échec ({relativeTime(st.lastPullAt)}) : {st.lastPullError}
+          Dernier pull en échec ({relativeTime(st.lastPullAt)}) : {st.lastPullError}{' '}
+          {/jeton/i.test(st.lastPullError ?? '') && (
+            <button className="link-btn" onClick={() => go({ kind: 'settings' })}>
+              Ajouter un jeton
+            </button>
+          )}
           {st.commit && ' — l’analyse porte sur la dernière version récupérée.'}
         </div>
       )}

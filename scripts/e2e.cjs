@@ -31,14 +31,29 @@ const outDir = path.join(__dirname, '..', '.e2e')
     await page.click('.modal >> text=Créer')
     await page.waitForSelector('h1:has-text("Client Démo")')
 
+    // Two projects: the first repositories go into "Boutique", the others stay unassigned.
+    await page.click('.header-actions >> text=Nouveau projet')
+    await page.fill('.modal input', 'Boutique en ligne')
+    await page.click('.modal >> text=Créer')
+    await page.waitForSelector('.modal', { state: 'detached' })
+    let i = 0
     for (const url of repos) {
       await page.click('.header-actions >> text=Ajouter un dépôt')
+      if (i++ === 0) await page.selectOption('.modal label:has-text("Projet") select', { label: 'Boutique en ligne' })
       await page.fill('.modal input[placeholder^="https://github.com"]', url)
       await page.click('.modal >> text=charger les branches')
-      await page.waitForSelector('.modal select', { timeout: 60000 })
+      await page.waitForSelector('.modal label:has-text("Branche suivie") select', { timeout: 60000 })
       await page.click('.modal >> text=Ajouter et analyser')
       await page.waitForSelector('.modal', { state: 'detached' })
     }
+    // A private / unknown repository must offer to enter a token right in the dialog.
+    await page.click('.header-actions >> text=Ajouter un dépôt')
+    await page.fill('.modal input[placeholder^="https://github.com"]', 'https://github.com/depwatch-e2e/does-not-exist-0001')
+    await page.click('.modal >> text=charger les branches')
+    await page.waitForSelector('.token-box', { timeout: 60000 })
+    await page.screenshot({ path: path.join(outDir, '0b-token-prompt.png') })
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.modal', { state: 'detached' })
     // Wait until every repository has been analyzed.
     const deadline = Date.now() + 300000
     for (;;) {

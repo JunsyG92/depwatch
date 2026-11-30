@@ -7,10 +7,27 @@ export function looksLikeRepoUrl(url: string): boolean {
   return /^(?:https?:\/\/|ssh:\/\/)?(?:[\w.-]+@)?[\w-]+(?:\.[\w-]+)+(?::\d+)?[/:][^\s/]+\/[^\s]+$/.test(url.trim())
 }
 
-export function AddRepoModal({ state, accountId, onClose }: { state: AppState; accountId?: string; onClose: () => void }) {
+function hostOf(url: string): string | undefined {
+  const u = url.trim()
+  return /^(?:[\w+.-]+:\/\/)?(?:[^@/\s]+@)?([\w-]+(?:\.[\w-]+)+)/.exec(u)?.[1]?.toLowerCase()
+}
+
+export function AddRepoModal({
+  state,
+  accountId,
+  projectId,
+  onClose
+}: {
+  state: AppState
+  accountId?: string
+  projectId?: string | null
+  onClose: () => void
+}) {
   const api = useApi()
   const toast = useToast()
   const [account, setAccount] = useState(accountId ?? state.accounts[0]?.id ?? '')
+  const [project, setProject] = useState(projectId ?? '')
+  const [token, setToken] = useState('')
   const [url, setUrl] = useState('')
   const [branches, setBranches] = useState<BranchList | null>(null)
   const [branch, setBranch] = useState('')
@@ -34,9 +51,23 @@ export function AddRepoModal({ state, accountId, onClose }: { state: AppState; a
     }
   }
 
+  const host = hostOf(url)
+  const needsToken = !!branchError && /jeton|privé|Accès refusé/i.test(branchError) && !/^(git@|ssh:)/.test(url.trim())
+  const projects = state.projects.filter((p) => p.accountId === account).sort((a, b) => a.name.localeCompare(b.name))
+
+  const saveTokenAndRetry = async () => {
+    if (!host || !token.trim()) return
+    const ok = await api(window.depwatch.setToken(host, token.trim()), `Jeton enregistré pour ${host}`)
+    if (ok === undefined) return
+    setToken('')
+    await loadBranches()
+  }
+
   const submit = async () => {
     if (!account || !looksLikeRepoUrl(url)) return
-    const repo = await api(window.depwatch.addRepo({ accountId: account, url, branch: branch || null }))
+    const repo = await api(
+      window.depwatch.addRepo({ accountId: account, projectId: projects.some((p) => p.id === project) ? project : null, url, branch: branch || null })
+    )
     if (repo) {
       toast(`${repo.name} ajouté : premier pull et analyse en cours…`)
       onClose()
@@ -61,10 +92,29 @@ export function AddRepoModal({ state, accountId, onClose }: { state: AppState; a
       {!accountId && (
         <label className="field">
           <span>Organisation</span>
-          <select value={account} onChange={(e) => setAccount(e.target.value)}>
+          <select
+            value={account}
+            onChange={(e) => {
+              setAccount(e.target.value)
+              setProject('')
+            }}
+          >
             {state.accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {projects.length > 0 && (
+        <label className="field">
+          <span>Projet</span>
+          <select value={project} onChange={(e) => setProject(e.target.value)}>
+            <option value="">Sans projet</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
               </option>
             ))}
           </select>
@@ -109,6 +159,28 @@ export function AddRepoModal({ state, accountId, onClose }: { state: AppState; a
         )}
         {branchError && <small className="danger-text">{branchError}</small>}
       </label>
+      {needsToken && host && (
+        <div className="token-box">
+          <div className="strong small">Jeton d'accès pour {host}</div>
+          <p className="muted small">
+            Dépôt privé : collez un jeton en lecture seule ({host.includes('gitlab') ? 'GitLab : portée read_repository' : 'GitHub : token fine-grained, « Contents : Read-only »'}). Il est chiffré
+            avec le trousseau du système et réutilisé pour tous les dépôts de {host}.
+          </p>
+          <div className="token-form">
+            <input
+              type="password"
+              autoComplete="off"
+              placeholder="jeton"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void saveTokenAndRetry()}
+            />
+            <button className="btn primary" disabled={!token.trim()} onClick={() => void saveTokenAndRetry()}>
+              Enregistrer et réessayer
+            </button>
+          </div>
+        </div>
+      )}
       <p className="muted small">
         DepWatch ne télécharge que les fichiers de dépendances (package.json, composer.lock, pom.xml…) de la branche choisie, puis
         refait un pull chaque jour.

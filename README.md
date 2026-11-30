@@ -6,6 +6,9 @@ dépendances, versions de runtime/framework et failles CVE de vos dépôts GitHu
 ## Fonctionnalités
 
 - **Organisations / clients** : créez autant d'organisations que nécessaire (simple nom), renommez-les, supprimez-les.
+- **Projets** : à l'intérieur d'une organisation, regroupez vos dépôts par projet nommé (ex. « Site e-commerce » = front + API +
+  admin) ; santé agrégée par projet, synchro par projet, dépôt déplaçable d'un projet à l'autre. Supprimer un projet garde
+  ses dépôts (« Sans projet »).
 - **Dépôts GitHub / GitLab** ajoutés à la main (URL https ou SSH, GitLab auto-hébergé pris en charge), avec **choix de la
   branche suivie** (liste des branches chargée depuis le dépôt ; vide = branche par défaut).
 - **Pull quotidien automatique** de la branche cible à l'heure choisie (rattrapé au lancement si l'ordinateur était éteint),
@@ -49,7 +52,7 @@ affichées comme **possibles** et n'entrent pas dans le score.
 
 - **Git ≥ 2.31** installé et dans le `PATH`.
 - Dépôts privés : un jeton en lecture (GitHub : fine-grained token « Contents: Read-only » ; GitLab : `read_repository`)
-  à saisir dans **Réglages › Jetons d'accès**, ou une URL SSH avec votre agent SSH.
+  à saisir dans **Réglages › Jetons d'accès** (ou directement dans la fenêtre d'ajout du dépôt), ou une URL SSH avec votre agent SSH.
 
 ## Installation
 

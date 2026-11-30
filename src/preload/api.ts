@@ -1,6 +1,7 @@
 import type {
   Account,
   AddRepoInput,
+  Project,
   AnalysisReport,
   AppState,
   BranchList,
@@ -15,12 +16,15 @@ export interface DepWatchApi {
   createAccount(name: string): Promise<Result<Account>>
   renameAccount(id: string, name: string): Promise<Result<void>>
   deleteAccount(id: string): Promise<Result<void>>
+  createProject(accountId: string, name: string): Promise<Result<Project>>
+  renameProject(id: string, name: string): Promise<Result<void>>
+  deleteProject(id: string): Promise<Result<void>>
   listBranches(url: string): Promise<Result<BranchList>>
   addRepo(input: AddRepoInput): Promise<Result<RepoConfig>>
-  updateRepo(id: string, patch: { branch?: string | null; name?: string }): Promise<Result<void>>
+  updateRepo(id: string, patch: { branch?: string | null; name?: string; projectId?: string | null }): Promise<Result<void>>
   deleteRepo(id: string): Promise<Result<void>>
   syncRepo(id: string): Promise<Result<void>>
-  syncAll(accountId?: string): Promise<Result<number>>
+  syncAll(accountId?: string, projectId?: string): Promise<Result<number>>
   getReport(id: string): Promise<Result<AnalysisReport | undefined>>
   updateSettings(patch: Partial<Settings>): Promise<Result<Settings>>
   setToken(host: string, token: string | null): Promise<Result<void>>

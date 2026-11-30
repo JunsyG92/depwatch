@@ -4,7 +4,7 @@ import type { View } from '../App'
 import { Icon } from './icons'
 import { dateTime, plural, relativeTime } from '../lib/format'
 import { AddRepoModal } from './AddRepoModal'
-import { RepoTable } from './RepoTable'
+import { ProjectGroups } from './ProjectGroups'
 import { Empty, PromptModal, SeverityBadge, useApi } from './ui'
 
 export function Overview({ state, go }: { state: AppState; go: (v: View) => void }) {
@@ -127,7 +127,7 @@ export function Overview({ state, go }: { state: AppState; go: (v: View) => void
                 </button>
                 <span className="muted small">{plural(repos.length, 'dépôt', 'dépôts')}</span>
               </div>
-              {repos.length ? <RepoTable state={state} repos={repos} go={go} /> : <p className="muted small pad">Aucun dépôt.</p>}
+              {repos.length ? <ProjectGroups state={state} accountId={a.id} go={go} editable={false} /> : <p className="muted small pad">Aucun dépôt.</p>}
             </section>
           )
         })}

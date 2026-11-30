@@ -64,7 +64,10 @@ describe('git', () => {
   })
 
   it('humanizes common errors', () => {
-    expect(humanizeGitError('fatal: Authentication failed for x')).toMatch(/jeton/)
+    expect(humanizeGitError("fatal: could not read Username for 'https://github.com': terminal prompts disabled")).toMatch(
+      /privé ou introuvable.*jeton.*github\.com/
+    )
+    expect(humanizeGitError('fatal: Authentication failed for x')).toMatch(/Accès refusé.*jeton/)
     expect(humanizeGitError('remote: Repository not found.\nfatal: repository not found')).toMatch(/introuvable/)
   })
 })
