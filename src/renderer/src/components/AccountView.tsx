@@ -1,0 +1,77 @@
+import { useState } from 'react'
+import type { AppState } from '@shared/types'
+import type { View } from '../App'
+import { Icon } from './icons'
+import { plural } from '../lib/format'
+import { AddRepoModal } from './AddRepoModal'
+import { RepoTable } from './RepoTable'
+import { ConfirmModal, Empty, PromptModal, useApi } from './ui'
+
+export function AccountView({ state, accountId, go }: { state: AppState; accountId: string; go: (v: View) => void }) {
+  const api = useApi()
+  const [modal, setModal] = useState<'add' | 'rename' | 'delete' | null>(null)
+  const account = state.accounts.find((a) => a.id === accountId)
+  if (!account) return null
+  const repos = state.repos.filter((r) => r.accountId === accountId)
+  const busy = repos.some((r) => state.status[r.id]?.busy)
+
+  return (
+    <div className="page">
+      <header className="page-header">
+        <div>
+          <h1>{account.name}</h1>
+          <p className="muted small">{plural(repos.length, 'dépôt suivi', 'dépôts suivis')}</p>
+        </div>
+        <div className="header-actions">
+          <button className="btn ghost" onClick={() => setModal('rename')}>
+            Renommer
+          </button>
+          <button className="btn ghost danger-text" onClick={() => setModal('delete')}>
+            Supprimer
+          </button>
+          <button className="btn" disabled={busy || !repos.length} onClick={() => void api(window.depwatch.syncAll(accountId), 'Synchronisation lancée')}>
+            <><Icon name="refresh" /> Tout synchroniser</>
+          </button>
+          <button className="btn primary" onClick={() => setModal('add')}>
+            <><Icon name="plus" /> Ajouter un dépôt</>
+          </button>
+        </div>
+      </header>
+      {repos.length ? (
+        <section className="card">
+          <RepoTable state={state} repos={repos} go={go} />
+        </section>
+      ) : (
+        <Empty title="Aucun dépôt">
+          <p>Ajoutez un dépôt GitHub ou GitLab (public, ou privé avec un jeton d'accès dans les Réglages).</p>
+          <button className="btn primary" onClick={() => setModal('add')}>
+            <><Icon name="plus" /> Ajouter un dépôt</>
+          </button>
+        </Empty>
+      )}
+      {modal === 'add' && <AddRepoModal state={state} accountId={accountId} onClose={() => setModal(null)} />}
+      {modal === 'rename' && (
+        <PromptModal
+          title="Renommer l'organisation"
+          label="Nom"
+          initial={account.name}
+          submitLabel="Renommer"
+          onClose={() => setModal(null)}
+          onSubmit={async (name) => (await api(window.depwatch.renameAccount(accountId, name))) !== undefined}
+        />
+      )}
+      {modal === 'delete' && (
+        <ConfirmModal
+          title="Supprimer l'organisation"
+          message={`« ${account.name} » et ses ${repos.length} dépôt(s) suivis seront retirés de DepWatch (les dépôts distants ne sont pas touchés).`}
+          confirmLabel="Supprimer"
+          onClose={() => setModal(null)}
+          onConfirm={async () => {
+            await api(window.depwatch.deleteAccount(accountId))
+            go({ kind: 'overview' })
+          }}
+        />
+      )}
+    </div>
+  )
+}

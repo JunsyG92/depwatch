@@ -1,0 +1,234 @@
+// Data model shared by the main process (analysis, storage) and the renderer (UI).
+
+export type Provider = 'github' | 'gitlab' | 'other'
+
+/** OSV ecosystem names (https://ossf.github.io/osv-schema/#affectedpackage-field). */
+export type Ecosystem = 'npm' | 'Packagist' | 'PyPI' | 'Maven' | 'Go' | 'RubyGems' | 'crates.io' | 'NuGet'
+
+export const ECOSYSTEMS: Ecosystem[] = ['npm', 'Packagist', 'PyPI', 'Maven', 'Go', 'RubyGems', 'crates.io', 'NuGet']
+
+export type RuntimeKind = 'node' | 'php' | 'python' | 'java' | 'go' | 'ruby' | 'dotnet' | 'rust'
+
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'unknown'
+
+export const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low', 'unknown']
+
+export type UpdateType = 'none' | 'patch' | 'minor' | 'major' | 'unknown'
+
+/** How the "current version" of a dependency was obtained. */
+export type VersionSource = 'lockfile' | 'exact' | 'range' | 'unknown'
+
+export interface Account {
+  id: string
+  name: string
+  createdAt: string
+}
+
+export interface RepoConfig {
+  id: string
+  accountId: string
+  url: string
+  provider: Provider
+  /** Host of the git server, e.g. github.com, used to find an access token. */
+  host: string
+  /** Display name, e.g. "acme/api". */
+  name: string
+  /** Target branch; null = remote default branch. */
+  branch: string | null
+  createdAt: string
+}
+
+export interface CommitInfo {
+  sha: string
+  date: string
+  author: string
+  message: string
+}
+
+export interface RepoStatus {
+  repoId: string
+  /** Branch actually checked out (resolved default branch when `branch` is null). */
+  resolvedBranch?: string
+  lastPullAt?: string
+  lastPullOk?: boolean
+  lastPullError?: string
+  commit?: CommitInfo
+  lastScanAt?: string
+  scanError?: string
+  /** Set while a pull / analysis is running. */
+  busy?: 'pulling' | 'analyzing'
+  summary?: ReportSummary
+  /** Runtimes and frameworks shown in lists, e.g. "Node.js 20", "Laravel 10". */
+  headline?: Headline[]
+}
+
+export interface Headline {
+  label: string
+  version: string
+  eol: boolean
+  kind: 'runtime' | 'framework'
+}
+
+export interface Dependency {
+  name: string
+  ecosystem: Ecosystem
+  /** Manifest path relative to the repository root. */
+  manifest: string
+  /** Version constraint as written in the manifest (if any). */
+  declared?: string
+  /** Concrete version used to check updates and vulnerabilities. */
+  version?: string
+  versionSource: VersionSource
+  dev: boolean
+  /** false = transitive dependency found only in a lockfile. */
+  direct: boolean
+  latest?: string
+  updateType?: UpdateType
+  /** Vulnerability ids (keys of `AnalysisReport.vulnerabilities`). */
+  vulns: string[]
+}
+
+export interface Vulnerability {
+  id: string
+  aliases: string[]
+  /** First CVE alias, when known. */
+  cve?: string
+  summary: string
+  severity: Severity
+  /** CVSS v3 base score, when a vector is available. */
+  score?: number
+  published?: string
+  modified?: string
+  url: string
+  /** Fixed versions per affected package (key: ecosystem:name). */
+  fixed: Record<string, string[]>
+}
+
+export interface EolInfo {
+  product: string
+  /** Release cycle matched, e.g. "20" or "8.2". */
+  cycle?: string
+  isEol?: boolean
+  eolFrom?: string | null
+  isMaintained?: boolean
+  /** Latest patch of the matched cycle. */
+  latestInCycle?: string
+  /** Latest release of the product (newest cycle). */
+  latest?: string
+  /** Newest cycle name, e.g. "26". */
+  latestCycle?: string
+}
+
+export interface Runtime {
+  kind: RuntimeKind
+  /** Version or constraint as declared, e.g. ">=18", "8.2", "17". */
+  declared: string
+  /** File the version was read from. */
+  source: string
+  eol?: EolInfo
+}
+
+export interface Framework {
+  /** Display name, e.g. "Laravel". */
+  name: string
+  /** endoflife.date product id. */
+  product: string
+  version: string
+  manifest: string
+  eol?: EolInfo
+}
+
+export interface ReportSummary {
+  dependencies: number
+  direct: number
+  outdated: number
+  majorOutdated: number
+  vulnerable: number
+  /** Confirmed vulnerabilities (locked or pinned versions), by severity. */
+  vulns: Record<Severity, number>
+  /** Vulnerabilities found only for estimated versions (constraint lower bound, no lockfile). */
+  possibleVulns: number
+  eolRuntimes: number
+  eolFrameworks: number
+  health: Health
+}
+
+export type HealthGrade = 'good' | 'warning' | 'critical' | 'unknown'
+
+export interface Health {
+  score: number
+  grade: HealthGrade
+  reasons: string[]
+}
+
+export interface AnalysisReport {
+  repoId: string
+  scannedAt: string
+  commitSha?: string
+  manifests: string[]
+  runtimes: Runtime[]
+  frameworks: Framework[]
+  dependencies: Dependency[]
+  vulnerabilities: Record<string, Vulnerability>
+  /** Non-fatal problems (unparseable file, registry unreachable...). */
+  warnings: string[]
+  summary: ReportSummary
+}
+
+export interface TokenInfo {
+  host: string
+  provider: Provider
+  /** Masked preview, e.g. "ghp_…a1b2". The token itself never reaches the renderer. */
+  preview: string
+}
+
+export interface Settings {
+  /** Electron accelerator for the global shortcut. */
+  shortcut: string
+  /** Hour of the daily automatic pull + analysis (0-23, local time). */
+  dailyHour: number
+  autoSync: boolean
+  notifications: boolean
+  launchAtLogin: boolean
+  includeDevDependencies: boolean
+  /** Self-hosted GitLab hosts, e.g. ["gitlab.acme.io"]. */
+  gitlabHosts: string[]
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  shortcut: 'CommandOrControl+Alt+D',
+  dailyHour: 8,
+  autoSync: true,
+  notifications: true,
+  launchAtLogin: false,
+  includeDevDependencies: true,
+  gitlabHosts: []
+}
+
+export interface AppState {
+  accounts: Account[]
+  repos: RepoConfig[]
+  status: Record<string, RepoStatus>
+  settings: Settings
+  tokens: TokenInfo[]
+  gitAvailable: boolean
+  gitVersion?: string
+  lastAutoSyncAt?: string
+  nextAutoSyncAt?: string
+  shortcutRegistered: boolean
+  secureStorage: boolean
+  platform: string
+}
+
+export interface BranchList {
+  defaultBranch?: string
+  branches: string[]
+}
+
+export interface AddRepoInput {
+  accountId: string
+  url: string
+  branch: string | null
+}
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: string }

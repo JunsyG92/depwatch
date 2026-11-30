@@ -1,0 +1,52 @@
+{
+  "name": "depwatch",
+  "productName": "DepWatch",
+  "version": "0.1.0",
+  "description": "Veille des dépendances, versions de runtime et failles CVE de vos dépôts GitHub / GitLab",
+  "main": "out/main/index.js",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "test": "vitest run",
+    "scan": "tsx --tsconfig tsconfig.node.json scripts/scan.ts",
+    "check": "npm run typecheck && npm test",
+    "dist": "npm run build && electron-builder",
+    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:linux": "npm run build && electron-builder --linux",
+    "e2e": "node scripts/e2e.cjs",
+    "icons": "node scripts/make-icons.cjs"
+  },
+  "dependencies": {
+    "fast-xml-parser": "5.12.1",
+    "semver": "7.8.6",
+    "smol-toml": "1.9.1",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/semver": "7.8.0",
+    "@vitejs/plugin-react": "5.2.0",
+    "electron": "39.8.10",
+    "electron-builder": "26.18.0",
+    "electron-vite": "5.0.0",
+    "playwright-core": "1.65.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "3.2.7"
+  },
+  "author": {
+    "name": "DepWatch"
+  },
+  "homepage": "https://github.com/JunsyG92/depwatch",
+  "desktopName": "depwatch.desktop"
+}

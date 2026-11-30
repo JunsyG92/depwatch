@@ -1,0 +1,39 @@
+appId: io.depwatch.app
+productName: DepWatch
+copyright: DepWatch
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: resources
+    to: .
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+mac:
+  category: public.app-category.developer-tools
+  icon: build/icon.png
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  # Unsigned build: the first launch requires right-click > Open (see README).
+  identity: null
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+linux:
+  icon: build/icon.png
+  category: Development
+  maintainer: DepWatch
+  syncDesktopName: true
+  target:
+    - AppImage
+    - deb
+publish: null

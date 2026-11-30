@@ -1,0 +1,35 @@
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { DepWatchApi } from './api'
+
+const call = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args)
+
+const api: DepWatchApi = {
+  getState: () => call('state:get'),
+  createAccount: (name) => call('account:create', name),
+  renameAccount: (id, name) => call('account:rename', id, name),
+  deleteAccount: (id) => call('account:delete', id),
+  listBranches: (url) => call('repo:branches', url),
+  addRepo: (input) => call('repo:add', input),
+  updateRepo: (id, patch) => call('repo:update', id, patch),
+  deleteRepo: (id) => call('repo:delete', id),
+  syncRepo: (id) => call('repo:sync', id),
+  syncAll: (accountId) => call('repo:syncAll', accountId),
+  getReport: (id) => call('repo:report', id),
+  updateSettings: (patch) => call('settings:update', patch),
+  setToken: (host, token) => call('token:set', host, token),
+  clearCache: () => call('cache:clear'),
+  openExternal: (url) => call('open:external', url),
+  hideWindow: () => call('window:hide'),
+  onState: (cb) => {
+    const listener = (_e: IpcRendererEvent, s: Parameters<typeof cb>[0]) => cb(s)
+    ipcRenderer.on('state', listener)
+    return () => ipcRenderer.removeListener('state', listener)
+  },
+  onNavigate: (cb) => {
+    const listener = (_e: IpcRendererEvent, target: Parameters<typeof cb>[0]) => cb(target)
+    ipcRenderer.on('navigate', listener)
+    return () => ipcRenderer.removeListener('navigate', listener)
+  }
+}
+
+contextBridge.exposeInMainWorld('depwatch', api)

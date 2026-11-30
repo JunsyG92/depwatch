@@ -1,0 +1,303 @@
+import { join } from 'node:path'
+import {
+  BrowserWindow,
+  Menu,
+  Notification,
+  Tray,
+  app,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  net,
+  shell,
+  type IpcMainInvokeEvent
+} from 'electron'
+import { worstGrade } from '@shared/health'
+import type { Result, Settings } from '@shared/types'
+import { gitVersion } from './core/git'
+import { createHttp } from './core/http'
+import { parseRepoUrl } from './core/repoUrl'
+import { Secrets, secureStorageAvailable } from './secrets'
+import { DepWatchService } from './service'
+import { FileCache, Store } from './store'
+
+// Isolated profile for tests / multiple instances.
+if (process.env.DEPWATCH_USER_DATA) app.setPath('userData', process.env.DEPWATCH_USER_DATA)
+
+const isMac = process.platform === 'darwin'
+let win: BrowserWindow | null = null
+let tray: Tray | null = null
+let quitting = false
+let gitInfo: { available: boolean; version?: string } = { available: false }
+let shortcutRegistered = false
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => showWindow())
+  void app.whenReady().then(start)
+}
+
+function resource(name: string): string {
+  return app.isPackaged ? join(process.resourcesPath, name) : join(__dirname, '../../resources', name)
+}
+
+let store: Store
+let cache: FileCache
+let secrets: Secrets
+let service: DepWatchService
+
+function start(): void {
+  app.setAppUserModelId('io.depwatch.app')
+  store = new Store(app.getPath('userData'))
+  cache = new FileCache(join(app.getPath('userData'), 'cache.json'))
+  secrets = new Secrets(store, (host) => parseRepoUrl(`https://${host}/a/b`, store.state.settings.gitlabHosts)?.provider ?? 'other')
+  service = new DepWatchService({
+    store,
+    cache,
+    // Chromium network stack by default: honors the system proxy and certificate store.
+    // DEPWATCH_NODE_FETCH=1 switches to Node's fetch (tests behind an intercepting proxy).
+    http: createHttp(process.env.DEPWATCH_NODE_FETCH === '1' ? (url, init) => fetch(url, init) : (url, init) => net.fetch(url, init)),
+    getToken: (host) => secrets.get(host),
+    notify: (title, body, repoId) => notify(title, body, repoId),
+    onChange: () => broadcast()
+  })
+
+  registerIpc()
+  createWindow()
+  createTray()
+  applySettings(store.state.settings)
+  void gitVersion().then((v) => {
+    gitInfo = { available: !!v, version: v }
+    broadcast()
+    // Daily automatic pull: check now (catch-up after sleep / app closed) and every 10 minutes.
+    service.tick()
+    setInterval(() => service.tick(), 10 * 60 * 1000)
+  })
+
+  app.on('activate', () => showWindow())
+  app.on('before-quit', () => {
+    quitting = true
+    void cache.flush()
+  })
+  app.on('will-quit', () => globalShortcut.unregisterAll())
+  app.on('window-all-closed', () => {
+    // Stay in the tray: the daily watch keeps running.
+  })
+}
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 900,
+    minHeight: 560,
+    show: false,
+    title: 'DepWatch',
+    backgroundColor: theme().bg,
+    // Native window controls drawn over our own header (Aska / Hark look).
+    titleBarStyle: 'hidden',
+    ...(isMac ? { trafficLightPosition: { x: 16, y: 15 } } : { titleBarOverlay: titleBarOverlay() }),
+    icon: resource('icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      spellcheck: false
+    }
+  })
+  win.once('ready-to-show', () => {
+    if (!process.argv.includes('--hidden')) win?.show()
+  })
+  win.on('close', (e) => {
+    if (!quitting) {
+      e.preventDefault()
+      win?.hide()
+    }
+  })
+  // No navigation away from the app; external links open in the browser.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (url !== win?.webContents.getURL()) {
+      e.preventDefault()
+      openExternal(url)
+    }
+  })
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+/** Same surfaces as the renderer (styles.css --surface). */
+function theme(): { bg: string; fg: string } {
+  return nativeTheme.shouldUseDarkColors ? { bg: '#1d1d20', fg: '#a5a199' } : { bg: '#fbfaf8', fg: '#6f6b64' }
+}
+
+function titleBarOverlay(): Electron.TitleBarOverlayOptions {
+  const t = theme()
+  return { color: t.bg, symbolColor: t.fg, height: 44 }
+}
+
+nativeTheme.on('updated', () => {
+  if (!win) return
+  win.setBackgroundColor(theme().bg)
+  if (!isMac) win.setTitleBarOverlay(titleBarOverlay())
+})
+
+function showWindow(): void {
+  if (!win) createWindow()
+  if (win?.isMinimized()) win.restore()
+  win?.show()
+  win?.focus()
+}
+
+function toggleWindow(): void {
+  if (win?.isVisible() && win.isFocused()) win.hide()
+  else showWindow()
+}
+
+function openExternal(url: string): void {
+  if (/^https:\/\//.test(url)) void shell.openExternal(url)
+}
+
+function createTray(): void {
+  const icon = nativeImage.createFromPath(resource(isMac ? 'trayTemplate.png' : 'tray.png'))
+  if (isMac) icon.setTemplateImage(true)
+  tray = new Tray(icon)
+  tray.setToolTip('DepWatch')
+  tray.on('click', () => toggleWindow())
+  updateTray()
+}
+
+function updateTray(): void {
+  if (!tray) return
+  const statuses = Object.values(store.state.status)
+  const grades = statuses.map((s) => s.summary?.health.grade ?? 'unknown')
+  const critical = statuses.filter((s) => s.summary?.health.grade === 'critical').length
+  const busy = statuses.some((s) => s.busy)
+  const worst = grades.length ? worstGrade(grades) : 'unknown'
+  tray.setToolTip(
+    `DepWatch — ${store.state.repos.length} dépôt(s)` +
+      (critical ? `, ${critical} critique(s)` : worst === 'good' ? ', tout va bien' : '') +
+      (busy ? ' (synchronisation…)' : '')
+  )
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Ouvrir DepWatch', accelerator: store.state.settings.shortcut, click: () => showWindow() },
+      { label: busy ? 'Synchronisation en cours…' : 'Tout synchroniser maintenant', enabled: !busy, click: () => service.syncAll() },
+      { type: 'separator' },
+      { label: 'Quitter', role: 'quit' }
+    ])
+  )
+}
+
+function notify(title: string, body: string, repoId?: string): void {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title, body, icon: resource('icon.png') })
+  n.on('click', () => {
+    showWindow()
+    if (repoId) win?.webContents.send('navigate', { repoId })
+  })
+  n.show()
+}
+
+function applySettings(s: Settings): void {
+  globalShortcut.unregisterAll()
+  shortcutRegistered = false
+  if (s.shortcut) {
+    try {
+      shortcutRegistered = globalShortcut.register(s.shortcut, toggleWindow)
+    } catch {
+      shortcutRegistered = false
+    }
+  }
+  if (process.platform !== 'linux' && app.isPackaged)
+    app.setLoginItemSettings({ openAtLogin: s.launchAtLogin, openAsHidden: true, args: ['--hidden'] })
+}
+
+let broadcastTimer: NodeJS.Timeout | undefined
+function broadcast(): void {
+  // Coalesce bursts of changes (progress updates) into one message.
+  if (broadcastTimer) return
+  broadcastTimer = setTimeout(() => {
+    broadcastTimer = undefined
+    win?.webContents.send('state', snapshot())
+    updateTray()
+  }, 50)
+}
+
+function snapshot() {
+  return service.snapshot({
+    tokens: secrets.list(),
+    gitAvailable: gitInfo.available,
+    gitVersion: gitInfo.version,
+    shortcutRegistered,
+    secureStorage: secureStorageAvailable(),
+    platform: process.platform
+  })
+}
+
+// ---------- IPC ----------
+
+function handle<A extends unknown[], R>(channel: string, fn: (...args: A) => R | Promise<R>): void {
+  ipcMain.handle(channel, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<Result<R>> => {
+    // Only our own window may call the API.
+    if (!win || event.sender.id !== win.webContents.id) return { ok: false, error: 'forbidden' }
+    try {
+      return { ok: true, value: await fn(...(args as A)) }
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+  })
+}
+
+const str = (v: unknown, field: string): string => {
+  if (typeof v !== 'string') throw new Error(`${field} invalide`)
+  return v
+}
+
+function registerIpc(): void {
+  handle('state:get', () => snapshot())
+  handle('account:create', (name: unknown) => service.createAccount(str(name, 'nom')))
+  handle('account:rename', (id: unknown, name: unknown) => service.renameAccount(str(id, 'id'), str(name, 'nom')))
+  handle('account:delete', (id: unknown) => service.deleteAccount(str(id, 'id')))
+  handle('repo:branches', (url: unknown) => service.listBranches(str(url, 'url')))
+  handle('repo:add', (input: unknown) => {
+    const i = (input ?? {}) as Record<string, unknown>
+    return service.addRepo({
+      accountId: str(i.accountId, 'organisation'),
+      url: str(i.url, 'url'),
+      branch: i.branch === null || i.branch === undefined ? null : str(i.branch, 'branche')
+    })
+  })
+  handle('repo:update', (id: unknown, patch: unknown) => {
+    const p = (patch ?? {}) as Record<string, unknown>
+    service.updateRepo(str(id, 'id'), {
+      branch: p.branch === undefined ? undefined : p.branch === null ? null : str(p.branch, 'branche'),
+      name: p.name === undefined ? undefined : str(p.name, 'nom')
+    })
+  })
+  handle('repo:delete', (id: unknown) => service.deleteRepo(str(id, 'id')))
+  handle('repo:sync', (id: unknown) => service.enqueue(str(id, 'id')))
+  handle('repo:syncAll', (accountId: unknown) => service.syncAll(accountId === undefined ? undefined : str(accountId, 'id')))
+  handle('repo:report', (id: unknown) => service.getReport(str(id, 'id')))
+  handle('settings:update', (patch: unknown) => {
+    const s = service.updateSettings((patch ?? {}) as Partial<Settings>)
+    applySettings(s)
+    broadcast()
+    if (!shortcutRegistered && s.shortcut) throw new Error(`Raccourci « ${s.shortcut} » indisponible (déjà utilisé ?)`)
+    return s
+  })
+  handle('token:set', (host: unknown, token: unknown) => {
+    secrets.set(str(host, 'hôte'), token === null ? null : str(token, 'jeton'))
+    broadcast()
+  })
+  handle('cache:clear', () => cache.clear())
+  handle('open:external', (url: unknown) => openExternal(str(url, 'url')))
+  handle('window:hide', () => win?.hide())
+}

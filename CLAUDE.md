@@ -1,0 +1,26 @@
+# CLAUDE.md — DepWatch
+
+App Electron (macOS / Windows / Linux) de veille des dépendances, runtimes et CVE de dépôts GitHub / GitLab. Voir README.md.
+
+## Règles
+- UI et docs en français ; code, identifiants et commentaires en anglais.
+- Le moteur (`src/main/core/`) n'importe jamais `electron` : HTTP injecté (`createHttp(fetch)`), testable en Node.
+- Le token d'accès ne quitte jamais le process main (le renderer ne voit que `TokenInfo`) ; git le reçoit via
+  `GIT_CONFIG_*` (jamais dans argv ni dans l'URL).
+- Seuls les manifestes sont récupérés (`MANIFEST_PATTERNS` = sparse checkout) : ajouter un format ⇒ l'ajouter aussi là.
+- Design : même langage visuel que Hark / Aska / Sesame (surfaces chaudes, accent `#d97757`, en-têtes en petites
+  capitales, boutons fantômes, icônes au trait `components/icons.tsx`, indications `kbd` dans le pied).
+- Jamais d'appel réseau depuis le renderer (CSP) : tout passe par l'IPC.
+
+## Commandes
+```bash
+npm run check                    # typecheck + vitest
+npm run scan -- <url|chemin>     # analyse CLI (NODE_USE_ENV_PROXY=1 derrière un proxy)
+npm run build && xvfb-run -a -s "-screen 0 1600x1000x24" npm run e2e -- <url...>   # captures dans .e2e/
+```
+
+## Pièges
+- Derrière un proxy TLS d'entreprise / sandbox, Chromium (`net.fetch`) peut refuser le certificat : `DEPWATCH_NODE_FETCH=1`
+  bascule sur le fetch de Node (avec `NODE_USE_ENV_PROXY=1`, `NODE_EXTRA_CA_CERTS`).
+- `DEPWATCH_USER_DATA` isole le profil (tests e2e).
+- Un `waitForFunction` Playwright avec prédicat async est toujours vrai : poller avec `page.evaluate`.

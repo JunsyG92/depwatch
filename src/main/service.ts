@@ -1,0 +1,304 @@
+// Application logic: accounts, repositories, pull + analysis queue. No Electron imports (injected).
+import { randomUUID } from 'node:crypto'
+import type {
+  Account,
+  AddRepoInput,
+  AnalysisReport,
+  AppState,
+  BranchList,
+  RepoConfig,
+  RepoStatus,
+  Settings,
+  Severity
+} from '@shared/types'
+import { headline } from '@shared/health'
+import { MANIFEST_PATTERNS, analyzeRepo } from './core/analyze'
+import { type GitAuth, listBranches, syncRepo } from './core/git'
+import type { CacheStore, Http } from './core/http'
+import { parseRepoUrl, tokenUser } from './core/repoUrl'
+import { isDailySyncDue, nextSlot } from './scheduler'
+import type { Store } from './store'
+
+export interface ServiceDeps {
+  store: Store
+  cache: CacheStore
+  http: Http
+  getToken(host: string): string | undefined
+  notify(title: string, body: string, repoId?: string): void
+  onChange(): void
+}
+
+const MAX_NAME = 120
+
+export class DepWatchService {
+  private queue: string[] = []
+  private running = new Set<string>()
+  private readonly concurrency = 2
+  private reportCache = new Map<string, AnalysisReport>()
+
+  constructor(private readonly d: ServiceDeps) {}
+
+  // ---------- state ----------
+
+  get state() {
+    return this.d.store.state
+  }
+
+  snapshot(extra: Pick<AppState, 'tokens' | 'gitAvailable' | 'gitVersion' | 'shortcutRegistered' | 'secureStorage' | 'platform'>): AppState {
+    const s = this.state
+    return {
+      accounts: s.accounts,
+      repos: s.repos,
+      status: s.status,
+      settings: s.settings,
+      lastAutoSyncAt: s.lastAutoSyncAt,
+      nextAutoSyncAt: s.settings.autoSync ? nextSlot(new Date(), s.settings.dailyHour).toISOString() : undefined,
+      ...extra
+    }
+  }
+
+  private changed(): void {
+    void this.d.store.save()
+    this.d.onChange()
+  }
+
+  // ---------- accounts ----------
+
+  createAccount(name: string): Account {
+    const clean = cleanName(name)
+    if (this.state.accounts.some((a) => a.name.toLowerCase() === clean.toLowerCase()))
+      throw new Error('Une organisation porte déjà ce nom')
+    const account: Account = { id: randomUUID(), name: clean, createdAt: new Date().toISOString() }
+    this.state.accounts.push(account)
+    this.changed()
+    return account
+  }
+
+  renameAccount(id: string, name: string): void {
+    const a = this.state.accounts.find((x) => x.id === id)
+    if (!a) throw new Error('Organisation introuvable')
+    a.name = cleanName(name)
+    this.changed()
+  }
+
+  async deleteAccount(id: string): Promise<void> {
+    for (const r of this.state.repos.filter((x) => x.accountId === id)) await this.deleteRepo(r.id)
+    this.state.accounts = this.state.accounts.filter((a) => a.id !== id)
+    this.changed()
+  }
+
+  // ---------- repositories ----------
+
+  private authFor(host: string, provider: RepoConfig['provider']): GitAuth | undefined {
+    const token = this.d.getToken(host)
+    return token ? { host, user: tokenUser(provider), token } : undefined
+  }
+
+  async listBranches(url: string): Promise<BranchList> {
+    const parsed = parseRepoUrl(url, this.state.settings.gitlabHosts)
+    if (!parsed) throw new Error('URL de dépôt invalide')
+    return listBranches(parsed.url, parsed.ssh ? undefined : this.authFor(parsed.host, parsed.provider))
+  }
+
+  addRepo(input: AddRepoInput): RepoConfig {
+    if (!this.state.accounts.some((a) => a.id === input.accountId)) throw new Error('Organisation introuvable')
+    const parsed = parseRepoUrl(input.url, this.state.settings.gitlabHosts)
+    if (!parsed) throw new Error('URL de dépôt invalide (ex. https://github.com/organisation/projet)')
+    const branch = cleanBranch(input.branch)
+    if (this.state.repos.some((r) => r.accountId === input.accountId && r.url === parsed.url && r.branch === branch))
+      throw new Error('Ce dépôt (et cette branche) est déjà suivi pour cette organisation')
+    const repo: RepoConfig = {
+      id: randomUUID(),
+      accountId: input.accountId,
+      url: parsed.url,
+      provider: parsed.provider,
+      host: parsed.host,
+      name: parsed.path,
+      branch,
+      createdAt: new Date().toISOString()
+    }
+    this.state.repos.push(repo)
+    this.state.status[repo.id] = { repoId: repo.id }
+    this.changed()
+    this.enqueue(repo.id)
+    return repo
+  }
+
+  updateRepo(id: string, patch: { branch?: string | null; name?: string }): void {
+    const repo = this.repo(id)
+    let resync = false
+    if (patch.branch !== undefined) {
+      const b = cleanBranch(patch.branch)
+      resync = b !== repo.branch
+      repo.branch = b
+    }
+    if (patch.name !== undefined) repo.name = cleanName(patch.name)
+    this.changed()
+    if (resync) this.enqueue(id)
+  }
+
+  async deleteRepo(id: string): Promise<void> {
+    this.queue = this.queue.filter((x) => x !== id)
+    this.state.repos = this.state.repos.filter((r) => r.id !== id)
+    delete this.state.status[id]
+    this.reportCache.delete(id)
+    await this.d.store.deleteRepoData(id)
+    this.changed()
+  }
+
+  async getReport(id: string): Promise<AnalysisReport | undefined> {
+    const cached = this.reportCache.get(id)
+    if (cached) return cached
+    const r = await this.d.store.loadReport(id)
+    if (r) this.reportCache.set(id, r)
+    return r
+  }
+
+  updateSettings(patch: Partial<Settings>): Settings {
+    const s = this.state.settings
+    if (patch.dailyHour !== undefined) {
+      const h = Math.trunc(Number(patch.dailyHour))
+      if (!(h >= 0 && h <= 23)) throw new Error('Heure invalide')
+      s.dailyHour = h
+    }
+    for (const k of ['autoSync', 'notifications', 'launchAtLogin', 'includeDevDependencies'] as const)
+      if (typeof patch[k] === 'boolean') s[k] = patch[k]
+    if (typeof patch.shortcut === 'string') s.shortcut = patch.shortcut.trim().slice(0, 64)
+    if (Array.isArray(patch.gitlabHosts))
+      s.gitlabHosts = [...new Set(patch.gitlabHosts.map((h) => String(h).trim().toLowerCase()).filter((h) => /^[\w.-]+$/.test(h)))]
+    this.changed()
+    return s
+  }
+
+  // ---------- pull + analysis ----------
+
+  private repo(id: string): RepoConfig {
+    const r = this.state.repos.find((x) => x.id === id)
+    if (!r) throw new Error('Dépôt introuvable')
+    return r
+  }
+
+  private status(id: string): RepoStatus {
+    return (this.state.status[id] ??= { repoId: id })
+  }
+
+  isBusy(): boolean {
+    return this.running.size > 0 || this.queue.length > 0
+  }
+
+  enqueue(id: string): void {
+    if (this.running.has(id) || this.queue.includes(id)) return
+    this.queue.push(id)
+    this.pump()
+  }
+
+  syncAll(accountId?: string): number {
+    const repos = this.state.repos.filter((r) => !accountId || r.accountId === accountId)
+    for (const r of repos) this.enqueue(r.id)
+    return repos.length
+  }
+
+  /** Called periodically: runs the daily pull of every repository when due. */
+  tick(now = new Date()): boolean {
+    const s = this.state.settings
+    if (!s.autoSync || !this.state.repos.length) return false
+    if (!isDailySyncDue(now, s.dailyHour, this.state.lastAutoSyncAt)) return false
+    this.state.lastAutoSyncAt = now.toISOString()
+    this.syncAll()
+    this.changed()
+    return true
+  }
+
+  private pump(): void {
+    while (this.running.size < this.concurrency && this.queue.length) {
+      const id = this.queue.shift()!
+      this.running.add(id)
+      void this.run(id).finally(() => {
+        this.running.delete(id)
+        this.pump()
+      })
+    }
+  }
+
+  private async run(id: string): Promise<void> {
+    const repo = this.state.repos.find((r) => r.id === id)
+    if (!repo) return
+    const st = this.status(id)
+    st.busy = 'pulling'
+    this.changed()
+    try {
+      const parsed = parseRepoUrl(repo.url, this.state.settings.gitlabHosts)
+      const auth = parsed?.ssh ? undefined : this.authFor(repo.host, repo.provider)
+      const res = await syncRepo(this.d.store.repoDir(id), repo.url, repo.branch, MANIFEST_PATTERNS, auth)
+      st.lastPullAt = new Date().toISOString()
+      st.lastPullOk = true
+      st.lastPullError = undefined
+      st.resolvedBranch = res.resolvedBranch
+      st.commit = res.commit
+    } catch (e) {
+      st.lastPullAt = new Date().toISOString()
+      st.lastPullOk = false
+      st.lastPullError = e instanceof Error ? e.message : String(e)
+      st.busy = undefined
+      this.changed()
+      // A previous checkout can still be analyzed (new CVEs appear without code changes).
+      if (!st.commit) return
+    }
+    if (!this.state.repos.some((r) => r.id === id)) return
+    st.busy = 'analyzing'
+    this.changed()
+    try {
+      const previous = await this.getReport(id)
+      const report = await analyzeRepo(
+        id,
+        this.d.store.repoDir(id),
+        { http: this.d.http, cache: this.d.cache, includeDev: this.state.settings.includeDevDependencies },
+        st.commit?.sha
+      )
+      if (!this.state.repos.some((r) => r.id === id)) return
+      await this.d.store.saveReport(report)
+      this.reportCache.set(id, report)
+      st.lastScanAt = report.scannedAt
+      st.scanError = undefined
+      st.summary = report.summary
+      st.headline = headline(report.runtimes, report.frameworks)
+      if (previous) this.notifyNewVulns(repo, previous, report)
+    } catch (e) {
+      st.scanError = e instanceof Error ? e.message : String(e)
+    } finally {
+      st.busy = undefined
+      this.changed()
+    }
+  }
+
+  private notifyNewVulns(repo: RepoConfig, previous: AnalysisReport, report: AnalysisReport): void {
+    if (!this.state.settings.notifications) return
+    const before = new Set([...Object.values(previous.vulnerabilities)].flatMap((v) => [v.id, ...v.aliases]))
+    const fresh = Object.values(report.vulnerabilities).filter((v) => ![v.id, ...v.aliases].some((a) => before.has(a)))
+    const relevant = fresh.filter((v) => v.severity === 'critical' || v.severity === 'high' || v.severity === 'medium')
+    if (!relevant.length) return
+    const count = (s: Severity) => relevant.filter((v) => v.severity === s).length
+    const account = this.state.accounts.find((a) => a.id === repo.accountId)?.name ?? ''
+    const parts = [
+      count('critical') && `${count('critical')} critique(s)`,
+      count('high') && `${count('high')} élevée(s)`,
+      count('medium') && `${count('medium')} moyenne(s)`
+    ].filter(Boolean)
+    this.d.notify(`${account} · ${repo.name}`, `Nouvelles failles : ${parts.join(', ')}`, repo.id)
+  }
+}
+
+function cleanName(name: string): string {
+  const n = String(name ?? '').trim().replace(/\s+/g, ' ')
+  if (!n) throw new Error('Le nom est obligatoire')
+  if (n.length > MAX_NAME) throw new Error('Nom trop long')
+  return n
+}
+
+export function cleanBranch(branch: string | null | undefined): string | null {
+  const b = (branch ?? '').trim()
+  if (!b) return null
+  // git check-ref-format essentials; also refuses option-like names ("-x").
+  if (/^-|\.\.|[\s~^:?*[\\]|@\{|\/$|\.lock$|^\/|\/\//.test(b)) throw new Error('Nom de branche invalide')
+  return b
+}
