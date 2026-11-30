@@ -30,11 +30,14 @@ function gitEnv(auth?: GitAuth): NodeJS.ProcessEnv {
   if (auth) {
     // Passed through the environment (git >= 2.31) rather than argv so the token is not visible in `ps`.
     const basic = Buffer.from(`${auth.user}:${auth.token}`).toString('base64')
-    env.GIT_CONFIG_COUNT = '2'
+    // git matches http.<url>.* on scheme and host: set it for both http and https (self-hosted servers).
+    env.GIT_CONFIG_COUNT = '3'
     env.GIT_CONFIG_KEY_0 = `http.https://${auth.host}/.extraHeader`
     env.GIT_CONFIG_VALUE_0 = `Authorization: Basic ${basic}`
-    env.GIT_CONFIG_KEY_1 = 'credential.helper'
-    env.GIT_CONFIG_VALUE_1 = ''
+    env.GIT_CONFIG_KEY_1 = `http.http://${auth.host}/.extraHeader`
+    env.GIT_CONFIG_VALUE_1 = `Authorization: Basic ${basic}`
+    env.GIT_CONFIG_KEY_2 = 'credential.helper'
+    env.GIT_CONFIG_VALUE_2 = ''
   }
   return env
 }
