@@ -19,6 +19,12 @@ dépendances, versions de runtime/framework et failles CVE de vos dépôts GitHu
   Symfony, Django, Spring Boot, Rails…) avec **date de fin de support** et dernière version (endoflife.date).
 - **Veille CVE** : chaque analyse interroge OSV.dev (GitHub Security Advisories, NVD, PyPA, RustSec, Go…) ; gravité,
   score CVSS, version corrigée ; **notification** quand une nouvelle faille apparaît.
+- **Recherche** : barre en haut (`Ctrl/⌘ + K`) pour retrouver un dépôt par nom, projet, client, branche, runtime ou framework.
+- **Analytics par client et par projet** : santé moyenne, failles par gravité, dépendances à mettre à jour, fins de vie,
+  pulls en retard, évolution sur 30 jours (historique quotidien), dépôts à traiter en priorité, tableau comparatif par projet.
+- **Déploiement via GitHub Actions** : onglet « Déploiement » d'un dépôt GitHub : choix du workflow (ceux qui ont
+  `workflow_dispatch`), de la branche ou du tag, saisie des paramètres du workflow, confirmation explicite, puis suivi des
+  dernières exécutions. Jeton requis : « Actions : Read and write » (fine-grained) ou portée `repo` (classique).
 - **Score de santé** par dépôt (failles, runtimes en fin de vie, retard de versions majeures) et vue d'ensemble.
 - **Raccourci global** (par défaut `Ctrl+Alt+D` / `⌘⌥D`, modifiable) pour afficher/masquer la fenêtre ; `Échap` la masque.
   L'app reste dans la barre des menus / zone de notification pour continuer la veille.

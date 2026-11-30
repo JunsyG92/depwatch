@@ -5,9 +5,10 @@ import type { View } from '../App'
 import { Icon } from './icons'
 import { DEFAULT_FILTER, type DepFilter, depWorstSeverity, filterDeps, vulnRows } from '../lib/deps'
 import { dateOnly, dateTime, plural, relativeTime } from '../lib/format'
+import { Deploy } from './Deploy'
 import { ConfirmModal, Empty, GradeBadge, PromptModal, SeverityBadge, Spinner, UpdateBadge, VulnCounts, useApi } from './ui'
 
-type Tab = 'vulns' | 'deps' | 'runtimes' | 'files'
+type Tab = 'vulns' | 'deps' | 'runtimes' | 'files' | 'deploy'
 
 const SOURCE_LABEL = {
   lockfile: 'version verrouillée (lockfile)',
@@ -177,6 +178,9 @@ export function RepoDetail({ state, repoId, go }: { state: AppState; repoId: str
             <button className={tab === 'runtimes' ? 'active' : ''} onClick={() => setTab('runtimes')}>
               Runtimes & frameworks ({report.runtimes.length + report.frameworks.length})
             </button>
+            <button className={tab === 'deploy' ? 'active' : ''} onClick={() => setTab('deploy')}>
+              Déploiement
+            </button>
             <button className={tab === 'files' ? 'active' : ''} onClick={() => setTab('files')}>
               Fichiers analysés ({report.manifests.length}){report.warnings.length ? ' ⚠' : ''}
             </button>
@@ -326,6 +330,8 @@ export function RepoDetail({ state, repoId, go }: { state: AppState; repoId: str
           )}
 
           {tab === 'runtimes' && <RuntimesTab report={report} />}
+
+          {tab === 'deploy' && <Deploy state={state} repoId={repoId} go={go} />}
 
           {tab === 'files' && (
             <div className="card pad">

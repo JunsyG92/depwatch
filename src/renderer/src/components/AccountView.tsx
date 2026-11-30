@@ -4,6 +4,7 @@ import type { View } from '../App'
 import { Icon } from './icons'
 import { plural } from '../lib/format'
 import { AddRepoModal } from './AddRepoModal'
+import { Analytics } from './Analytics'
 import { ProjectGroups } from './ProjectGroups'
 import { ConfirmModal, Empty, PromptModal, useApi } from './ui'
 
@@ -42,6 +43,7 @@ export function AccountView({ state, accountId, go }: { state: AppState; account
           </button>
         </div>
       </header>
+      <Analytics state={state} accountId={accountId} go={go} />
       {repos.length ? (
         <ProjectGroups state={state} accountId={accountId} go={go} editable />
       ) : (

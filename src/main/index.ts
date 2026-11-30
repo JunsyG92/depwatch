@@ -293,6 +293,17 @@ function registerIpc(): void {
     service.syncAll(accountId === undefined ? undefined : str(accountId, 'id'), projectId === undefined ? undefined : str(projectId, 'id'))
   )
   handle('repo:report', (id: unknown) => service.getReport(str(id, 'id')))
+  handle('deploy:info', (id: unknown) => service.deployInfo(str(id, 'id')))
+  handle('deploy:inputs', (id: unknown, path: unknown, ref: unknown) => service.deployInputs(str(id, 'id'), str(path, 'chemin'), str(ref, 'ref')))
+  handle('deploy:run', (id: unknown, req: unknown) => {
+    const r = (req ?? {}) as Record<string, unknown>
+    return service.deployRun(str(id, 'id'), {
+      workflowId: Number(r.workflowId),
+      ref: str(r.ref, 'ref'),
+      inputs: (r.inputs && typeof r.inputs === 'object' ? r.inputs : {}) as Record<string, string>
+    })
+  })
+  handle('deploy:runs', (id: unknown, workflowId: unknown) => service.deployRuns(str(id, 'id'), workflowId === undefined ? undefined : Number(workflowId)))
   handle('settings:update', (patch: unknown) => {
     const s = service.updateSettings((patch ?? {}) as Partial<Settings>)
     applySettings(s)

@@ -1,6 +1,10 @@
 import type {
   Account,
   AddRepoInput,
+  DeployInfo,
+  DeployRequest,
+  DeployRun,
+  WorkflowInput,
   Project,
   AnalysisReport,
   AppState,
@@ -26,6 +30,10 @@ export interface DepWatchApi {
   syncRepo(id: string): Promise<Result<void>>
   syncAll(accountId?: string, projectId?: string): Promise<Result<number>>
   getReport(id: string): Promise<Result<AnalysisReport | undefined>>
+  deployInfo(id: string): Promise<Result<DeployInfo>>
+  deployInputs(id: string, path: string, ref: string): Promise<Result<WorkflowInput[]>>
+  deployRun(id: string, req: DeployRequest): Promise<Result<void>>
+  deployRuns(id: string, workflowId?: number): Promise<Result<DeployRun[]>>
   updateSettings(patch: Partial<Settings>): Promise<Result<Settings>>
   setToken(host: string, token: string | null): Promise<Result<void>>
   clearCache(): Promise<Result<void>>

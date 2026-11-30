@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto'
 import type {
   Account,
   AddRepoInput,
+  DeployInfo,
+  DeployRequest,
+  DeployRun,
+  HistoryPoint,
   Project,
   AnalysisReport,
   AppState,
@@ -14,6 +18,7 @@ import type {
 } from '@shared/types'
 import { headline } from '@shared/health'
 import { MANIFEST_PATTERNS, analyzeRepo } from './core/analyze'
+import { type GhRepo, apiBase, dispatchableWorkflows, dispatchWorkflow, fetchWorkflowFile, humanizeGithubError, listGithubRefs, listRuns, parseDispatchInputs, WORKFLOW_PATH } from './core/github'
 import { type GitAuth, listBranches, syncRepo } from './core/git'
 import type { CacheStore, Http } from './core/http'
 import { parseRepoUrl, tokenUser } from './core/repoUrl'
@@ -211,6 +216,59 @@ export class DepWatchService {
     return s
   }
 
+  // ---------- deployments (GitHub Actions) ----------
+
+  private gh(id: string): GhRepo {
+    const repo = this.repo(id)
+    if (repo.provider !== 'github')
+      throw new Error("Le déclenchement de workflows est disponible pour GitHub Actions uniquement (GitLab CI : pas encore pris en charge).")
+    const token = this.d.getToken(repo.host)
+    if (!token)
+      throw new Error(`Aucun jeton enregistré pour ${repo.host} : ajoutez-en un dans les Réglages (« Actions : Read and write », ou portée repo pour un jeton classique).`)
+    return { base: apiBase(repo.host), slug: repo.name, token }
+  }
+
+  private async gh_<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn()
+    } catch (e) {
+      throw new Error(humanizeGithubError(e))
+    }
+  }
+
+  async deployInfo(id: string): Promise<DeployInfo> {
+    const r = this.gh(id)
+    const refs = await this.gh_(() => listGithubRefs(this.d.http, r))
+    const ref = refs.defaultBranch ?? this.state.status[id]?.resolvedBranch ?? 'main'
+    const workflows = await this.gh_(() => dispatchableWorkflows(this.d.http, r, ref))
+    return { workflows, defaultBranch: refs.defaultBranch, branches: refs.branches, tags: refs.tags }
+  }
+
+  async deployInputs(id: string, path: string, ref: string) {
+    if (!WORKFLOW_PATH.test(path)) throw new Error('Chemin de workflow invalide')
+    const r = this.gh(id)
+    cleanBranch(ref)
+    const text = await this.gh_(() => fetchWorkflowFile(this.d.http, r, path, ref))
+    return parseDispatchInputs(text) ?? []
+  }
+
+  /** Explicit user action only: the renderer asks for confirmation before calling this. */
+  async deployRun(id: string, req: DeployRequest): Promise<void> {
+    const r = this.gh(id)
+    const ref = cleanBranch(req.ref)
+    if (!ref) throw new Error('Choisissez une branche ou un tag')
+    if (!Number.isInteger(req.workflowId) || req.workflowId <= 0) throw new Error('Workflow invalide')
+    const entries = Object.entries(req.inputs ?? {})
+    if (entries.length > 25 || entries.some(([k, v]) => typeof v !== 'string' || v.length > 2000 || !/^[\w-]+$/.test(k)))
+      throw new Error('Paramètres invalides')
+    await this.gh_(() => dispatchWorkflow(this.d.http, r, req.workflowId, ref, Object.fromEntries(entries)))
+  }
+
+  deployRuns(id: string, workflowId?: number): Promise<DeployRun[]> {
+    const r = this.gh(id)
+    return this.gh_(() => listRuns(this.d.http, r, workflowId))
+  }
+
   // ---------- pull + analysis ----------
 
   private repo(id: string): RepoConfig {
@@ -304,6 +362,7 @@ export class DepWatchService {
       st.lastScanAt = report.scannedAt
       st.scanError = undefined
       st.summary = report.summary
+      st.history = recordHistory(st.history, report.summary)
       st.headline = headline(report.runtimes, report.frameworks)
       if (previous) this.notifyNewVulns(repo, previous, report)
     } catch (e) {
@@ -344,4 +403,20 @@ export function cleanBranch(branch: string | null | undefined): string | null {
   // git check-ref-format essentials; also refuses option-like names ("-x").
   if (/^-|\.\.|[\s~^:?*[\\]|@\{|\/$|\.lock$|^\/|\/\//.test(b)) throw new Error('Nom de branche invalide')
   return b
+}
+
+/** One point per local day (the latest analysis of the day wins), 120 days kept. */
+export function recordHistory(history: HistoryPoint[] | undefined, summary: AnalysisReport['summary'], now = new Date()): HistoryPoint[] {
+  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const v = summary.vulns
+  const point: HistoryPoint = {
+    date,
+    score: summary.health.score,
+    vulns: v.critical + v.high + v.medium + v.low + v.unknown,
+    critical: v.critical,
+    outdated: summary.outdated
+  }
+  const list = (history ?? []).filter((p) => p.date !== date)
+  list.push(point)
+  return list.slice(-120)
 }

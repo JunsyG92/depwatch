@@ -8,7 +8,9 @@ export const USER_AGENT = 'DepWatch/0.1 (desktop dependency monitor)'
 export class HttpError extends Error {
   constructor(
     readonly status: number,
-    readonly url: string
+    readonly url: string,
+    /** Start of the response body (APIs explain refusals there). */
+    readonly body = ''
   ) {
     super(`HTTP ${status} pour ${url}`)
   }
@@ -17,6 +19,8 @@ export class HttpError extends Error {
 export interface Http {
   json<T>(url: string, init?: RequestInit): Promise<T>
   text(url: string, init?: RequestInit): Promise<string>
+  /** Request whose response body is ignored (e.g. 204 No Content). */
+  send(url: string, init?: RequestInit): Promise<void>
 }
 
 export function createHttp(fetchFn: FetchFn, timeoutMs = 20000): Http {
@@ -29,7 +33,7 @@ export function createHttp(fetchFn: FetchFn, timeoutMs = 20000): Http {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...(init?.headers ?? {}) },
         signal: controller.signal
       })
-      if (!res.ok) throw new HttpError(res.status, url)
+      if (!res.ok) throw new HttpError(res.status, url, (await res.text().catch(() => '')).slice(0, 600))
       return res
     } finally {
       clearTimeout(timer)
@@ -37,7 +41,10 @@ export function createHttp(fetchFn: FetchFn, timeoutMs = 20000): Http {
   }
   return {
     json: async <T>(url: string, init?: RequestInit) => (await (await run(url, init)).json()) as T,
-    text: async (url: string, init?: RequestInit) => (await run(url, init)).text()
+    text: async (url: string, init?: RequestInit) => (await run(url, init)).text(),
+    send: async (url: string, init?: RequestInit) => {
+      await run(url, init)
+    }
   }
 }
 

@@ -68,6 +68,7 @@ export interface RepoStatus {
   /** Set while a pull / analysis is running. */
   busy?: 'pulling' | 'analyzing'
   summary?: ReportSummary
+  history?: HistoryPoint[]
   /** Runtimes and frameworks shown in lists, e.g. "Node.js 20", "Laravel 10". */
   headline?: Headline[]
 }
@@ -77,6 +78,17 @@ export interface Headline {
   version: string
   eol: boolean
   kind: 'runtime' | 'framework'
+}
+
+/** One point per day of the health history of a repository. */
+export interface HistoryPoint {
+  /** YYYY-MM-DD (local time). */
+  date: string
+  score: number
+  /** Confirmed vulnerabilities, all severities. */
+  vulns: number
+  critical: number
+  outdated: number
 }
 
 export interface Dependency {
@@ -244,3 +256,48 @@ export interface AddRepoInput {
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string }
+
+// ---------- deployments (GitHub Actions) ----------
+
+export interface DeployWorkflow {
+  id: number
+  name: string
+  path: string
+  /** Has a `workflow_dispatch` trigger, so it can be started by hand. */
+  dispatchable: boolean
+}
+
+export interface WorkflowInput {
+  name: string
+  description?: string
+  required: boolean
+  default?: string
+  type: 'string' | 'boolean' | 'choice' | 'number' | 'environment'
+  options?: string[]
+}
+
+export interface DeployInfo {
+  workflows: DeployWorkflow[]
+  defaultBranch?: string
+  branches: string[]
+  tags: string[]
+}
+
+export interface DeployRequest {
+  workflowId: number
+  ref: string
+  inputs: Record<string, string>
+}
+
+export interface DeployRun {
+  id: number
+  number: number
+  name: string
+  status: string
+  conclusion: string | null
+  branch: string
+  event: string
+  actor?: string
+  createdAt: string
+  url: string
+}

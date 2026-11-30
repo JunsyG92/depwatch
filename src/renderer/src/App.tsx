@@ -6,6 +6,7 @@ import { RepoDetail } from './components/RepoDetail'
 import { SettingsView } from './components/SettingsView'
 import { Sidebar } from './components/Sidebar'
 import { Icon } from './components/icons'
+import { SearchBar } from './components/SearchBar'
 import { Spinner, ToastProvider } from './components/ui'
 import { prettyShortcut, relativeTime } from './lib/format'
 
@@ -56,6 +57,8 @@ export function App() {
         <header className="titlebar">
           <span className="brand" aria-hidden />
           <span className="title">DepWatch</span>
+          <span className="spacer" />
+          <SearchBar state={state} go={go} />
           <span className="spacer" />
           {busy && (
             <span className="titlebar__status">
