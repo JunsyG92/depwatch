@@ -42,8 +42,9 @@ export interface DepWatchApi {
   updateSettings(patch: Partial<Settings>): Promise<Result<Settings>>
   setToken(host: string, token: string | null): Promise<Result<void>>
   clearCache(): Promise<Result<void>>
+  testNotification(): Promise<Result<void>>
   openExternal(url: string): Promise<Result<void>>
   hideWindow(): Promise<Result<void>>
   onState(cb: (state: AppState) => void): () => void
-  onNavigate(cb: (target: { repoId: string }) => void): () => void
+  onNavigate(cb: (target: { repoId?: string }) => void): () => void
 }

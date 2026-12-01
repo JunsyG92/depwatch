@@ -23,7 +23,7 @@ export function App() {
   useEffect(() => {
     void window.depwatch.getState().then((r) => r.ok && setState(r.value))
     const offState = window.depwatch.onState(setState)
-    const offNav = window.depwatch.onNavigate(({ repoId }) => setView({ kind: 'repo', id: repoId }))
+    const offNav = window.depwatch.onNavigate(({ repoId }) => setView(repoId ? { kind: 'repo', id: repoId } : { kind: 'overview' }))
     return () => {
       offState()
       offNav()
@@ -103,8 +103,8 @@ export function App() {
           <span className="spacer" />
           <span>
             {state.settings.autoSync && state.nextAutoSyncAt
-              ? `Veille quotidienne · prochaine synchro ${relativeTime(state.nextAutoSyncAt)}`
-              : 'Veille quotidienne désactivée'}
+              ? `Prochaine analyse automatique ${relativeTime(state.nextAutoSyncAt)}`
+              : 'Analyses automatiques désactivées'}
           </span>
         </footer>
       </div>

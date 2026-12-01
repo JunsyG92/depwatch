@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import type { AppState } from '@shared/types'
+import type { AppState, Schedule, Settings } from '@shared/types'
 import { prettyShortcut } from '../lib/format'
+import { DAYS, SCHEDULE_PRESETS, describeSchedule, sameSchedule } from '../lib/schedule'
+import { Icon } from './icons'
 import { ConfirmModal, useApi } from './ui'
 
 const TOKEN_HELP: Record<string, string> = {
@@ -25,6 +27,12 @@ function acceleratorFrom(e: React.KeyboardEvent): string | null {
   return [...mods, k].join('+')
 }
 
+function nextLabel(iso: string): string {
+  const d = new Date(iso)
+  const day = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' })
+  return `${day} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+}
+
 export function SettingsView({ state }: { state: AppState }) {
   const api = useApi()
   const s = state.settings
@@ -37,6 +45,8 @@ export function SettingsView({ state }: { state: AppState }) {
 
   const update = (patch: Parameters<typeof window.depwatch.updateSettings>[0], msg = 'Réglage enregistré') =>
     void api(window.depwatch.updateSettings(patch), msg)
+
+  const setSchedule = (schedule: Schedule) => update({ schedule }, 'Planning enregistré')
 
   // Hosts seen in tracked repos, offered for tokens.
   const knownHosts = [...new Set(['github.com', 'gitlab.com', ...state.repos.map((r) => r.host), ...s.gitlabHosts])]
@@ -88,40 +98,145 @@ export function SettingsView({ state }: { state: AppState }) {
       </section>
 
       <section className="card pad">
-        <h3>Veille automatique</h3>
+        <h3>Analyses automatiques</h3>
         <div className="setting">
           <div>
-            <div className="strong">Pull et analyse quotidiens</div>
+            <div className="strong">Pull et analyse planifiés</div>
             <div className="muted small">
-              Chaque jour, DepWatch récupère la branche suivie de chaque dépôt et relance la recherche de failles. Si l’ordinateur
-              était éteint à l’heure prévue, la synchro a lieu dès le lancement suivant.
+              DepWatch récupère la branche suivie de chaque dépôt et relance la recherche de failles aux moments choisis ci-dessous. Si l’ordinateur
+              était éteint à l’heure prévue, l’analyse a lieu dès le lancement suivant (une seule fois).
             </div>
           </div>
           <input type="checkbox" checked={s.autoSync} onChange={(e) => update({ autoSync: e.target.checked })} />
         </div>
-        <div className="setting">
-          <div className="strong">Heure de la synchro quotidienne</div>
-          <select value={s.dailyHour} disabled={!s.autoSync} onChange={(e) => update({ dailyHour: Number(e.target.value) })}>
-            {Array.from({ length: 24 }, (_, h) => (
-              <option key={h} value={h}>
-                {String(h).padStart(2, '0')}:00
-              </option>
+
+        <div className={`schedule ${s.autoSync ? '' : 'is-off'}`}>
+          <div className="schedule__presets">
+            {SCHEDULE_PRESETS.map((p) => (
+              <button
+                key={p.label}
+                className={`btn small ${sameSchedule(s.schedule, p.schedule) ? 'primary' : ''}`}
+                disabled={!s.autoSync}
+                onClick={() => setSchedule({ ...p.schedule, runOnLaunch: s.schedule.runOnLaunch })}
+              >
+                {p.label}
+              </button>
             ))}
-          </select>
-        </div>
-        <div className="setting">
-          <div>
-            <div className="strong">Notifications</div>
-            <div className="muted small">Alerte quand une nouvelle faille critique, élevée ou moyenne apparaît.</div>
           </div>
-          <input type="checkbox" checked={s.notifications} onChange={(e) => update({ notifications: e.target.checked })} />
+
+          <div className="schedule__block">
+            <div className="strong small">Jours</div>
+            <div className="days">
+              {DAYS.map((d) => (
+                <button
+                  key={d.value}
+                  className={`day ${s.schedule.days.includes(d.value) ? 'on' : ''}`}
+                  title={d.long}
+                  aria-pressed={s.schedule.days.includes(d.value)}
+                  disabled={!s.autoSync}
+                  onClick={() =>
+                    setSchedule({
+                      ...s.schedule,
+                      days: s.schedule.days.includes(d.value) ? s.schedule.days.filter((x) => x !== d.value) : [...s.schedule.days, d.value]
+                    })
+                  }
+                >
+                  {d.short}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="schedule__block">
+            <div className="strong small">Heures</div>
+            <div className="times">
+              {s.schedule.times.map((t) => (
+                <span key={t} className="time">
+                  <input
+                    type="time"
+                    value={t}
+                    disabled={!s.autoSync}
+                    onChange={(e) => {
+                      if (/^\d{2}:\d{2}$/.test(e.target.value))
+                        setSchedule({ ...s.schedule, times: s.schedule.times.map((x) => (x === t ? e.target.value : x)) })
+                    }}
+                  />
+                  {s.schedule.times.length > 1 && (
+                    <button className="icon-btn small" title="Retirer cet horaire" disabled={!s.autoSync} onClick={() => setSchedule({ ...s.schedule, times: s.schedule.times.filter((x) => x !== t) })}>
+                      <Icon name="close" />
+                    </button>
+                  )}
+                </span>
+              ))}
+              {s.schedule.times.length < 6 && (
+                <button
+                  className="btn ghost small"
+                  disabled={!s.autoSync}
+                  onClick={() => {
+                    const free = ['08:00', '12:00', '14:00', '18:00', '20:00', '06:00'].find((t) => !s.schedule.times.includes(t)) ?? '10:00'
+                    setSchedule({ ...s.schedule, times: [...s.schedule.times, free] })
+                  }}
+                >
+                  <Icon name="plus" /> Ajouter une heure
+                </button>
+              )}
+            </div>
+          </div>
+
+          <label className="check schedule__launch">
+            <input type="checkbox" checked={s.schedule.runOnLaunch} disabled={!s.autoSync} onChange={(e) => setSchedule({ ...s.schedule, runOnLaunch: e.target.checked })} />
+            Aussi au lancement de l’application (si la dernière analyse date de plus de 4 h)
+          </label>
+
+          <p className={`small ${s.autoSync && (!s.schedule.days.length || !s.schedule.times.length) ? 'warn-text' : 'muted'}`}>
+            {s.autoSync ? describeSchedule(s.schedule) : 'Analyses automatiques désactivées : seul le bouton « Pull maintenant » lance une analyse.'}
+            {s.autoSync && state.nextAutoSyncAt && (
+              <>
+                {' '}
+                · <strong>prochaine : {nextLabel(state.nextAutoSyncAt)}</strong>
+              </>
+            )}
+          </p>
         </div>
+
         <div className="setting">
           <div>
             <div className="strong">Inclure les dépendances de développement</div>
             <div className="muted small">devDependencies, require-dev, scope test… (appliqué à la prochaine analyse).</div>
           </div>
           <input type="checkbox" checked={s.includeDevDependencies} onChange={(e) => update({ includeDevDependencies: e.target.checked })} />
+        </div>
+      </section>
+
+      <section className="card pad">
+        <h3>Notifications</h3>
+        <div className="setting">
+          <div>
+            <div className="strong">Alerter quand de nouvelles failles apparaissent</div>
+            <div className="muted small">
+              <strong>Une seule notification par synchronisation</strong>, quel que soit le nombre de dépôts ou de projets concernés. Seules les
+              failles confirmées et nouvelles comptent (jamais celles déjà connues, ni les estimations sans lockfile).
+            </div>
+          </div>
+          <input type="checkbox" checked={s.notifications} onChange={(e) => update({ notifications: e.target.checked })} />
+        </div>
+        <div className="setting">
+          <div>
+            <div className="strong">Gravité minimale</div>
+            <div className="muted small">Les failles moins graves apparaissent dans l’application, sans notification.</div>
+          </div>
+          <select value={s.notifyMinSeverity} disabled={!s.notifications} onChange={(e) => update({ notifyMinSeverity: e.target.value as Settings['notifyMinSeverity'] })}>
+            <option value="critical">Critique seulement</option>
+            <option value="high">Élevée et plus (recommandé)</option>
+            <option value="medium">Moyenne et plus</option>
+            <option value="low">Toutes</option>
+          </select>
+        </div>
+        <div className="setting">
+          <div className="muted small">Vérifiez que votre système autorise bien les notifications de DepWatch.</div>
+          <button className="btn small" onClick={() => void api(window.depwatch.testNotification())}>
+            Envoyer une notification de test
+          </button>
         </div>
       </section>
 

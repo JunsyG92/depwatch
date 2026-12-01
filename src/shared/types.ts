@@ -204,24 +204,41 @@ export interface TokenInfo {
   preview: string
 }
 
+/** When the automatic pull + analysis runs (local time). */
+export interface Schedule {
+  /** Days of the week, 0 = Sunday … 6 = Saturday. */
+  days: number[]
+  /** Times of day, "HH:MM" (24 h). */
+  times: string[]
+  /** Also run when the app starts if the last run is older than 4 hours. */
+  runOnLaunch: boolean
+}
+
+/** Lowest severity that triggers a notification. */
+export type NotifyLevel = 'critical' | 'high' | 'medium' | 'low'
+
 export interface Settings {
   /** Electron accelerator for the global shortcut. */
   shortcut: string
-  /** Hour of the daily automatic pull + analysis (0-23, local time). */
-  dailyHour: number
   autoSync: boolean
+  schedule: Schedule
   notifications: boolean
+  /** New vulnerabilities below this severity never notify. */
+  notifyMinSeverity: NotifyLevel
   launchAtLogin: boolean
   includeDevDependencies: boolean
   /** Self-hosted GitLab hosts, e.g. ["gitlab.acme.io"]. */
   gitlabHosts: string[]
 }
 
+export const DEFAULT_SCHEDULE: Schedule = { days: [0, 1, 2, 3, 4, 5, 6], times: ['08:00'], runOnLaunch: true }
+
 export const DEFAULT_SETTINGS: Settings = {
   shortcut: 'CommandOrControl+Alt+D',
-  dailyHour: 8,
   autoSync: true,
+  schedule: DEFAULT_SCHEDULE,
   notifications: true,
+  notifyMinSeverity: 'high',
   launchAtLogin: false,
   includeDevDependencies: true,
   gitlabHosts: []

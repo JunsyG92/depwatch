@@ -15,14 +15,17 @@ dépendances, versions de runtime/framework et failles CVE de vos dépôts GitHu
   apparaissent avec un jeton enregistré pour le serveur. Les dépôts sont ensuite synchronisés en file d'attente (2 à la fois).
 - **Dépôts GitHub / GitLab** ajoutés à la main (URL https ou SSH, GitLab auto-hébergé pris en charge), avec **choix de la
   branche suivie** (liste des branches chargée depuis le dépôt ; vide = branche par défaut).
-- **Pull quotidien automatique** de la branche cible à l'heure choisie (rattrapé au lancement si l'ordinateur était éteint),
-  bouton **« Pull maintenant »** par dépôt ou global, **date du dernier pull** et du commit analysé.
+- **Analyses automatiques planifiées** : vous choisissez les **jours** de la semaine et une ou plusieurs **heures** (préréglages :
+  tous les jours, jours ouvrés, deux fois par jour, lundi matin), avec en option une analyse au lancement de l'application ;
+  rattrapage unique si l'ordinateur était éteint. Bouton **« Pull maintenant »** par dépôt ou global, **date du dernier pull**
+  et du commit analysé.
 - **Dépendances** : version actuelle (lockfile, ou version fixée, ou borne basse de la contrainte), **dernière version
   disponible** et écart (correctif / mineure / majeure), dépendances directes et transitives.
 - **Runtimes et frameworks** : Node.js, PHP, Python, Java, Go, Ruby, .NET, Rust (+ React, Angular, Vue, Next, Laravel,
   Symfony, Django, Spring Boot, Rails…) avec **date de fin de support** et dernière version (endoflife.date).
 - **Veille CVE** : chaque analyse interroge OSV.dev (GitHub Security Advisories, NVD, PyPA, RustSec, Go…) ; gravité,
-  score CVSS, version corrigée ; **notification** quand une nouvelle faille apparaît.
+  score CVSS, version corrigée ; **une seule notification récapitulative par synchronisation** quand de nouvelles failles apparaissent (seuil de gravité
+  réglable, failles confirmées uniquement).
 - **Recherche** : barre en haut (`Ctrl/⌘ + K`) pour retrouver un dépôt par nom, projet, client, branche, runtime ou framework.
 - **Analytics par client et par projet** : santé moyenne, failles par gravité, dépendances à mettre à jour, fins de vie,
   pulls en retard, évolution sur 30 jours (historique quotidien), dépôts à traiter en priorité, tableau comparatif par projet.

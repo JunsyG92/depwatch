@@ -97,3 +97,17 @@ describe('analytics', () => {
     expect(long).toHaveLength(120)
   })
 })
+
+import { describeSchedule, sameSchedule } from '../src/renderer/src/lib/schedule'
+
+describe('schedule wording', () => {
+  it('describes schedules in French', () => {
+    const all = [0, 1, 2, 3, 4, 5, 6]
+    expect(describeSchedule({ days: all, times: ['08:00'], runOnLaunch: false })).toBe('Tous les jours à 08:00')
+    expect(describeSchedule({ days: [1, 2, 3, 4, 5], times: ['14:00', '08:00'], runOnLaunch: true })).toBe('Du lundi au vendredi à 08:00 et 14:00, et au lancement de l’application')
+    expect(describeSchedule({ days: [1], times: ['09:30'], runOnLaunch: false })).toBe('Le lundi à 09:30')
+    expect(describeSchedule({ days: [1, 4, 0], times: ['07:00'], runOnLaunch: false })).toBe('Les lundi, jeudi et dimanche à 07:00')
+    expect(describeSchedule({ days: [], times: ['07:00'], runOnLaunch: false })).toMatch(/Aucune/)
+    expect(sameSchedule({ days: [5, 1], times: ['14:00', '08:00'], runOnLaunch: true }, { days: [1, 5], times: ['08:00', '14:00'] })).toBe(true)
+  })
+})

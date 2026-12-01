@@ -1488,3 +1488,71 @@ input[type='checkbox'] {
   background: color-mix(in oklab, var(--ok) 14%, transparent);
   color: var(--ok);
 }
+
+/* ---------- schedule ---------- */
+
+.schedule {
+  padding: 4px 0 10px;
+}
+
+.schedule.is-off {
+  opacity: 0.55;
+}
+
+.schedule__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.schedule__block {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.days {
+  display: flex;
+  gap: 4px;
+}
+
+.day {
+  width: 32px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.day.on {
+  background: var(--accent);
+  color: #fff;
+}
+
+.day:disabled {
+  cursor: default;
+}
+
+.times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.time {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.schedule__launch {
+  margin: 4px 0 8px;
+}

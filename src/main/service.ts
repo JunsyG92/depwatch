@@ -10,6 +10,7 @@ import type {
   DeployRequest,
   DeployRun,
   HistoryPoint,
+  Vulnerability,
   Project,
   AnalysisReport,
   AppState,
@@ -26,7 +27,7 @@ import { type GitAuth, listBranches, syncRepo } from './core/git'
 import { humanizeListError, listGithubOwnerRepos, listGitlabGroupRepos, parseOwnerUrl } from './core/remoteRepos'
 import type { CacheStore, Http } from './core/http'
 import { parseRepoUrl, tokenUser } from './core/repoUrl'
-import { isDailySyncDue, nextSlot } from './scheduler'
+import { cleanSchedule, isLaunchSyncDue, isSyncDue, nextSlot } from './scheduler'
 import type { Store } from './store'
 
 export interface ServiceDeps {
@@ -63,7 +64,7 @@ export class DepWatchService {
       status: s.status,
       settings: s.settings,
       lastAutoSyncAt: s.lastAutoSyncAt,
-      nextAutoSyncAt: s.settings.autoSync ? nextSlot(new Date(), s.settings.dailyHour).toISOString() : undefined,
+      nextAutoSyncAt: s.settings.autoSync ? nextSlot(new Date(), s.settings.schedule)?.toISOString() : undefined,
       ...extra
     }
   }
@@ -255,10 +256,10 @@ export class DepWatchService {
 
   updateSettings(patch: Partial<Settings>): Settings {
     const s = this.state.settings
-    if (patch.dailyHour !== undefined) {
-      const h = Math.trunc(Number(patch.dailyHour))
-      if (!(h >= 0 && h <= 23)) throw new Error('Heure invalide')
-      s.dailyHour = h
+    if (patch.schedule !== undefined) s.schedule = cleanSchedule(patch.schedule, s.schedule)
+    if (patch.notifyMinSeverity !== undefined) {
+      if (!['critical', 'high', 'medium', 'low'].includes(patch.notifyMinSeverity)) throw new Error('Gravité invalide')
+      s.notifyMinSeverity = patch.notifyMinSeverity
     }
     for (const k of ['autoSync', 'notifications', 'launchAtLogin', 'includeDevDependencies'] as const)
       if (typeof patch[k] === 'boolean') s[k] = patch[k]
@@ -352,11 +353,15 @@ export class DepWatchService {
     return repos.length
   }
 
-  /** Called periodically: runs the daily pull of every repository when due. */
-  tick(now = new Date()): boolean {
+  /**
+   * Called every few minutes (and once at startup with `launch`): starts the automatic pull + analysis of every
+   * repository when the schedule says so, or, at startup, when the "run at launch" option applies.
+   */
+  tick(now = new Date(), launch = false): boolean {
     const s = this.state.settings
     if (!s.autoSync || !this.state.repos.length) return false
-    if (!isDailySyncDue(now, s.dailyHour, this.state.lastAutoSyncAt)) return false
+    const due = isSyncDue(now, s.schedule, this.state.lastAutoSyncAt) || (launch && isLaunchSyncDue(now, s.schedule, this.state.lastAutoSyncAt))
+    if (!due) return false
     this.state.lastAutoSyncAt = now.toISOString()
     this.syncAll()
     this.changed()
@@ -417,7 +422,7 @@ export class DepWatchService {
       st.summary = report.summary
       st.history = recordHistory(st.history, report.summary)
       st.headline = headline(report.runtimes, report.frameworks)
-      if (previous) this.notifyNewVulns(repo, previous, report)
+      if (previous) this.collectAlerts(repo, previous, report)
     } catch (e) {
       st.scanError = e instanceof Error ? e.message : String(e)
     } finally {
@@ -426,20 +431,42 @@ export class DepWatchService {
     }
   }
 
-  private notifyNewVulns(repo: RepoConfig, previous: AnalysisReport, report: AnalysisReport): void {
-    if (!this.state.settings.notifications) return
-    const before = new Set([...Object.values(previous.vulnerabilities)].flatMap((v) => [v.id, ...v.aliases]))
-    const fresh = Object.values(report.vulnerabilities).filter((v) => ![v.id, ...v.aliases].some((a) => before.has(a)))
-    const relevant = fresh.filter((v) => v.severity === 'critical' || v.severity === 'high' || v.severity === 'medium')
-    if (!relevant.length) return
-    const count = (s: Severity) => relevant.filter((v) => v.severity === s).length
-    const account = this.state.accounts.find((a) => a.id === repo.accountId)?.name ?? ''
-    const parts = [
-      count('critical') && `${count('critical')} critique(s)`,
-      count('high') && `${count('high')} élevée(s)`,
-      count('medium') && `${count('medium')} moyenne(s)`
-    ].filter(Boolean)
-    this.d.notify(`${account} · ${repo.name}`, `Nouvelles failles : ${parts.join(', ')}`, repo.id)
+  // ---------- notifications ----------
+
+  /** New confirmed vulnerabilities per repository, waiting for the end of the synchronisation to be announced once. */
+  private pendingAlerts = new Map<string, Vulnerability[]>()
+  private alertTimer: NodeJS.Timeout | undefined
+
+  private collectAlerts(repo: RepoConfig, previous: AnalysisReport, report: AnalysisReport): void {
+    const { notifications, notifyMinSeverity } = this.state.settings
+    if (!notifications) return
+    const fresh = newConfirmedVulns(previous, report).filter((v) => SEVERITY_RANK[v.severity] <= SEVERITY_RANK[notifyMinSeverity])
+    if (!fresh.length) return
+    this.pendingAlerts.set(repo.id, fresh)
+    this.scheduleAlertFlush()
+  }
+
+  private scheduleAlertFlush(): void {
+    clearTimeout(this.alertTimer)
+    // Wait until the whole queue is done (a daily sync of 90 repositories must give ONE notification).
+    this.alertTimer = setTimeout(() => {
+      if (this.isBusy()) return this.scheduleAlertFlush()
+      this.flushAlerts()
+    }, 4000)
+    this.alertTimer.unref?.()
+  }
+
+  /** Announce everything collected since the last flush in a single notification. */
+  flushAlerts(): void {
+    const entries = [...this.pendingAlerts.entries()]
+    this.pendingAlerts.clear()
+    const n = digestNotification(
+      entries.map(([id, vulns]) => {
+        const repo = this.state.repos.find((r) => r.id === id)
+        return { repo, account: this.state.accounts.find((a) => a.id === repo?.accountId)?.name ?? '', vulns }
+      })
+    )
+    if (n) this.d.notify(n.title, n.body, n.repoId)
   }
 }
 
@@ -472,4 +499,56 @@ export function recordHistory(history: HistoryPoint[] | undefined, summary: Anal
   const list = (history ?? []).filter((p) => p.date !== date)
   list.push(point)
   return list.slice(-120)
+}
+
+const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, unknown: 4 }
+
+/**
+ * Vulnerabilities present in `report` and absent from `previous`, counting only confirmed ones
+ * (versions read from a lockfile or pinned): estimates without a lockfile would raise false alarms.
+ */
+export function newConfirmedVulns(previous: AnalysisReport, report: AnalysisReport): Vulnerability[] {
+  const confirmed = (r: AnalysisReport): Set<string> => new Set(r.dependencies.filter((d) => d.versionSource !== 'range').flatMap((d) => d.vulns))
+  const known = new Set<string>()
+  for (const id of confirmed(previous)) {
+    known.add(id)
+    for (const a of previous.vulnerabilities[id]?.aliases ?? []) known.add(a)
+  }
+  return [...confirmed(report)]
+    .map((id) => report.vulnerabilities[id])
+    .filter((v): v is Vulnerability => !!v && ![v.id, ...v.aliases].some((a) => known.has(a)))
+}
+
+export interface DigestEntry {
+  repo: RepoConfig | undefined
+  account: string
+  vulns: Vulnerability[]
+}
+
+/** One notification for any number of repositories. Returns undefined when there is nothing to say. */
+export function digestNotification(entries: DigestEntry[]): { title: string; body: string; repoId?: string } | undefined {
+  const live = entries.filter((e): e is DigestEntry & { repo: RepoConfig } => !!e.repo && e.vulns.length > 0)
+  if (!live.length) return undefined
+  const unique = new Map<string, Vulnerability>()
+  for (const e of live) for (const v of e.vulns) unique.set(v.id, v)
+  const count = (s: Severity) => [...unique.values()].filter((v) => v.severity === s).length
+  const parts = (['critical', 'high', 'medium', 'low'] as const).flatMap((s) => {
+    const n = count(s)
+    const label = { critical: n > 1 ? 'critiques' : 'critique', high: n > 1 ? 'élevées' : 'élevée', medium: n > 1 ? 'moyennes' : 'moyenne', low: n > 1 ? 'faibles' : 'faible' }[s]
+    return n ? [`${n} ${label}`] : []
+  })
+  const total = unique.size
+  const what = `${total} nouvelle${total > 1 ? 's' : ''} faille${total > 1 ? 's' : ''} (${parts.join(', ')})`
+  if (live.length === 1) {
+    const e = live[0]!
+    return { title: `${e.account ? `${e.account} · ` : ''}${e.repo.name}`, body: what, repoId: e.repo.id }
+  }
+  const worst = [...live].sort((a, b) => Math.min(...a.vulns.map((v) => SEVERITY_RANK[v.severity])) - Math.min(...b.vulns.map((v) => SEVERITY_RANK[v.severity])) || b.vulns.length - a.vulns.length)[0]!
+  const accounts = [...new Set(live.map((e) => e.account).filter(Boolean))]
+  const more = accounts.length - 3
+  const where = more > 0 ? `${accounts.slice(0, 3).join(', ')} et ${more} autre${more > 1 ? 's' : ''}` : accounts.join(', ')
+  return {
+    title: `DepWatch · ${live.length} dépôts concernés`,
+    body: `${what}${where ? ` — ${where}` : ''}. Le plus touché : ${worst.repo.name}.`
+  }
 }

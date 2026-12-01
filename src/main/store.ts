@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { DEFAULT_SETTINGS, type Account, type AnalysisReport, type Project, type RepoConfig, type RepoStatus, type Settings } from '@shared/types'
+import { DEFAULT_SCHEDULE, DEFAULT_SETTINGS, type Account, type AnalysisReport, type Project, type RepoConfig, type RepoStatus, type Settings } from '@shared/types'
 import type { CacheStore } from './core/http'
 
 export interface PersistedState {
@@ -39,7 +39,14 @@ export class Store {
     if (existsSync(this.file)) {
       try {
         const loaded = JSON.parse(readFileSync(this.file, 'utf8')) as Partial<PersistedState>
-        this.state = { ...emptyState(), ...loaded, settings: { ...DEFAULT_SETTINGS, ...(loaded.settings ?? {}) } }
+        const saved = (loaded.settings ?? {}) as Partial<Settings> & { dailyHour?: number }
+        this.state = { ...emptyState(), ...loaded, settings: { ...DEFAULT_SETTINGS, ...saved } }
+        // Older versions only had "one hour per day".
+        if (!saved.schedule) {
+          const h = Number.isInteger(saved.dailyHour) ? saved.dailyHour! : 8
+          this.state.settings.schedule = { ...DEFAULT_SCHEDULE, times: [`${String(h).padStart(2, '0')}:00`] }
+        }
+        delete (this.state.settings as { dailyHour?: number }).dailyHour
         // Data saved before projects existed.
         for (const r of this.state.repos) r.projectId ??= null
         // A crash during a pull must not leave a repository stuck as "busy".

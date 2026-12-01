@@ -72,7 +72,7 @@ function start(): void {
     gitInfo = { available: !!v, version: v }
     broadcast()
     // Daily automatic pull: check now (catch-up after sleep / app closed) and every 10 minutes.
-    service.tick()
+    service.tick(new Date(), true)
     setInterval(() => service.tick(), 10 * 60 * 1000)
   })
 
@@ -201,7 +201,7 @@ function notify(title: string, body: string, repoId?: string): void {
   const n = new Notification({ title, body, icon: resource('icon.png') })
   n.on('click', () => {
     showWindow()
-    if (repoId) win?.webContents.send('navigate', { repoId })
+    win?.webContents.send('navigate', { repoId })
   })
   n.show()
 }
@@ -326,6 +326,7 @@ function registerIpc(): void {
     secrets.set(str(host, 'hôte'), token === null ? null : str(token, 'jeton'))
     broadcast()
   })
+  handle('notify:test', () => notify('DepWatch', 'Les notifications fonctionnent.'))
   handle('cache:clear', () => cache.clear())
   handle('open:external', (url: unknown) => openExternal(str(url, 'url')))
   handle('window:hide', () => win?.hide())
