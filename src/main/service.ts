@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto'
 import type {
   Account,
   AddRepoInput,
+  BulkAddInput,
+  BulkAddResult,
+  RemoteRepo,
   DeployInfo,
   DeployRequest,
   DeployRun,
@@ -20,6 +23,7 @@ import { headline } from '@shared/health'
 import { MANIFEST_PATTERNS, analyzeRepo } from './core/analyze'
 import { type GhRepo, apiBase, dispatchableWorkflows, dispatchWorkflow, fetchWorkflowFile, humanizeGithubError, listGithubRefs, listRuns, parseDispatchInputs, WORKFLOW_PATH } from './core/github'
 import { type GitAuth, listBranches, syncRepo } from './core/git'
+import { humanizeListError, listGithubOwnerRepos, listGitlabGroupRepos, parseOwnerUrl } from './core/remoteRepos'
 import type { CacheStore, Http } from './core/http'
 import { parseRepoUrl, tokenUser } from './core/repoUrl'
 import { isDailySyncDue, nextSlot } from './scheduler'
@@ -144,7 +148,8 @@ export class DepWatchService {
     return listBranches(parsed.url, parsed.ssh ? undefined : this.authFor(parsed.host, parsed.provider))
   }
 
-  addRepo(input: AddRepoInput): RepoConfig {
+  /** Validates and registers a repository without saving / queueing (callers do that once). */
+  private createRepo(input: AddRepoInput): RepoConfig {
     if (!this.state.accounts.some((a) => a.id === input.accountId)) throw new Error('Organisation introuvable')
     const parsed = parseRepoUrl(input.url, this.state.settings.gitlabHosts)
     if (!parsed) throw new Error('URL de dépôt invalide (ex. https://github.com/organisation/projet)')
@@ -164,9 +169,57 @@ export class DepWatchService {
     }
     this.state.repos.push(repo)
     this.state.status[repo.id] = { repoId: repo.id }
+    return repo
+  }
+
+  addRepo(input: AddRepoInput): RepoConfig {
+    const repo = this.createRepo(input)
     this.changed()
     this.enqueue(repo.id)
     return repo
+  }
+
+  /** Repositories of a GitHub organisation / user or a GitLab group, flagged when already followed. */
+  async listRemote(accountId: string, ownerUrl: string): Promise<RemoteRepo[]> {
+    if (!this.state.accounts.some((a) => a.id === accountId)) throw new Error('Organisation introuvable')
+    const ref = parseOwnerUrl(ownerUrl, this.state.settings.gitlabHosts)
+    if (!ref) throw new Error("Adresse non reconnue. Exemples : https://github.com/acme, acme, https://gitlab.com/groupe/sous-groupe")
+    const token = this.d.getToken(ref.host)
+    let raw
+    try {
+      raw = ref.provider === 'gitlab' ? await listGitlabGroupRepos(this.d.http, ref.host, ref.owner, token) : await listGithubOwnerRepos(this.d.http, ref.host, ref.owner, token)
+    } catch (e) {
+      throw new Error(humanizeListError(e, ref))
+    }
+    const known = new Set(this.state.repos.filter((r) => r.accountId === accountId).map((r) => r.url))
+    return raw.map((r) => {
+      const url = parseRepoUrl(r.url, this.state.settings.gitlabHosts)?.url ?? r.url
+      return { ...r, url, tracked: known.has(url) }
+    })
+  }
+
+  /** Follow many repositories at once (default branch). Duplicates and invalid URLs are reported, not fatal. */
+  addRepos(input: BulkAddInput): BulkAddResult {
+    if (!this.state.accounts.some((a) => a.id === input.accountId)) throw new Error('Organisation introuvable')
+    if (input.urls.length > 1000) throw new Error('Trop de dépôts à la fois (1000 maximum)')
+    let projectId: string | null = input.projectId ?? null
+    const name = input.newProjectName?.trim()
+    if (name) {
+      const existing = this.state.projects.find((p) => p.accountId === input.accountId && p.name.toLowerCase() === name.toLowerCase())
+      projectId = (existing ?? this.createProject(input.accountId, name)).id
+    }
+    const skipped: BulkAddResult['skipped'] = []
+    const added: RepoConfig[] = []
+    for (const url of new Set(input.urls.map((u) => u.trim()).filter(Boolean))) {
+      try {
+        added.push(this.createRepo({ accountId: input.accountId, projectId, url, branch: null }))
+      } catch (e) {
+        skipped.push({ url, reason: e instanceof Error ? e.message : String(e) })
+      }
+    }
+    if (added.length) this.changed()
+    for (const r of added) this.enqueue(r.id)
+    return { added: added.length, projectId, skipped }
   }
 
   updateRepo(id: string, patch: { branch?: string | null; name?: string; projectId?: string | null }): void {

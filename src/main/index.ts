@@ -269,6 +269,17 @@ function registerIpc(): void {
   handle('project:create', (accountId: unknown, name: unknown) => service.createProject(str(accountId, 'id'), str(name, 'nom')))
   handle('project:rename', (id: unknown, name: unknown) => service.renameProject(str(id, 'id'), str(name, 'nom')))
   handle('project:delete', (id: unknown) => service.deleteProject(str(id, 'id')))
+  handle('remote:list', (accountId: unknown, url: unknown) => service.listRemote(str(accountId, 'id'), str(url, 'adresse')))
+  handle('repo:addMany', (input: unknown) => {
+    const i = (input ?? {}) as Record<string, unknown>
+    if (!Array.isArray(i.urls) || i.urls.some((u) => typeof u !== 'string')) throw new Error('Liste invalide')
+    return service.addRepos({
+      accountId: str(i.accountId, 'organisation'),
+      projectId: i.projectId === null || i.projectId === undefined ? null : str(i.projectId, 'projet'),
+      newProjectName: i.newProjectName === undefined ? undefined : str(i.newProjectName, 'nom'),
+      urls: i.urls as string[]
+    })
+  })
   handle('repo:branches', (url: unknown) => service.listBranches(str(url, 'url')))
   handle('repo:add', (input: unknown) => {
     const i = (input ?? {}) as Record<string, unknown>

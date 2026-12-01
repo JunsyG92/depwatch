@@ -1,6 +1,9 @@
 import type {
   Account,
   AddRepoInput,
+  BulkAddInput,
+  BulkAddResult,
+  RemoteRepo,
   DeployInfo,
   DeployRequest,
   DeployRun,
@@ -23,6 +26,8 @@ export interface DepWatchApi {
   createProject(accountId: string, name: string): Promise<Result<Project>>
   renameProject(id: string, name: string): Promise<Result<void>>
   deleteProject(id: string): Promise<Result<void>>
+  listRemote(accountId: string, url: string): Promise<Result<RemoteRepo[]>>
+  addRepos(input: BulkAddInput): Promise<Result<BulkAddResult>>
   listBranches(url: string): Promise<Result<BranchList>>
   addRepo(input: AddRepoInput): Promise<Result<RepoConfig>>
   updateRepo(id: string, patch: { branch?: string | null; name?: string; projectId?: string | null }): Promise<Result<void>>

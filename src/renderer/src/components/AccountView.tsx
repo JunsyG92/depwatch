@@ -5,12 +5,13 @@ import { Icon } from './icons'
 import { plural } from '../lib/format'
 import { AddRepoModal } from './AddRepoModal'
 import { Analytics } from './Analytics'
+import { ImportReposModal } from './ImportReposModal'
 import { ProjectGroups } from './ProjectGroups'
 import { ConfirmModal, Empty, PromptModal, useApi } from './ui'
 
 export function AccountView({ state, accountId, go }: { state: AppState; accountId: string; go: (v: View) => void }) {
   const api = useApi()
-  const [modal, setModal] = useState<'add' | 'project' | 'rename' | 'delete' | null>(null)
+  const [modal, setModal] = useState<'add' | 'import' | 'project' | 'rename' | 'delete' | null>(null)
   const account = state.accounts.find((a) => a.id === accountId)
   if (!account) return null
   const repos = state.repos.filter((r) => r.accountId === accountId)
@@ -38,6 +39,9 @@ export function AccountView({ state, accountId, go }: { state: AppState; account
           <button className="btn" disabled={busy || !repos.length} onClick={() => void api(window.depwatch.syncAll(accountId), 'Synchronisation lancée')}>
             <><Icon name="refresh" /> Tout synchroniser</>
           </button>
+          <button className="btn" onClick={() => setModal('import')}>
+            <Icon name="download" /> Importer
+          </button>
           <button className="btn primary" onClick={() => setModal('add')}>
             <><Icon name="plus" /> Ajouter un dépôt</>
           </button>
@@ -49,12 +53,16 @@ export function AccountView({ state, accountId, go }: { state: AppState; account
       ) : (
         <Empty title="Aucun dépôt">
           <p>Ajoutez un dépôt GitHub ou GitLab (public, ou privé avec un jeton d'accès dans les Réglages).</p>
-          <button className="btn primary" onClick={() => setModal('add')}>
+          <button className="btn primary" onClick={() => setModal('import')}>
+            <Icon name="download" /> Importer plusieurs dépôts
+          </button>{' '}
+          <button className="btn" onClick={() => setModal('add')}>
             <><Icon name="plus" /> Ajouter un dépôt</>
           </button>
         </Empty>
       )}
       {modal === 'add' && <AddRepoModal state={state} accountId={accountId} onClose={() => setModal(null)} />}
+      {modal === 'import' && <ImportReposModal state={state} accountId={accountId} onClose={() => setModal(null)} />}
       {modal === 'project' && (
         <PromptModal
           title="Nouveau projet"

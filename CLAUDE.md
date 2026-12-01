@@ -18,12 +18,13 @@ npm run check                    # typecheck + vitest
 npm run scan -- <url|chemin>     # analyse CLI (NODE_USE_ENV_PROXY=1 derrière un proxy)
 npm run build && xvfb-run -a -s "-screen 0 1600x1000x24" npm run e2e -- <url...>   # captures dans .e2e/
 npm run build && DEPWATCH_NODE_FETCH=1 xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/e2e-deploy.cjs   # recherche + analytics + déploiement (faux GitHub)
+npm run build && DEPWATCH_NODE_FETCH=1 xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/e2e-import.cjs   # import en masse (faux GitHub de 130 dépôts)
 ```
 
 ## Déploiement
 - Jamais de déclenchement sans confirmation explicite dans l'UI (modale) ; le moteur n'appelle `dispatchWorkflow` que via `deploy:run`.
 - `DEPWATCH_GITHUB_API=http://127.0.0.1:PORT` redirige l'API GitHub **vers la boucle locale uniquement** (e2e : `scripts/e2e-deploy.cjs`,
-  faux serveur GitHub ; aucun vrai workflow n'est lancé).
+  faux serveur GitHub ; aucun vrai workflow n'est lancé ; `e2e-import.cjs` l'utilise aussi pour lister une organisation).
 
 ## Pièges
 - Derrière un proxy TLS d'entreprise / sandbox, Chromium (`net.fetch`) peut refuser le certificat : `DEPWATCH_NODE_FETCH=1`

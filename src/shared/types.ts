@@ -301,3 +301,33 @@ export interface DeployRun {
   createdAt: string
   url: string
 }
+
+// ---------- bulk import ----------
+
+export interface RemoteRepo {
+  name: string
+  url: string
+  private: boolean
+  archived: boolean
+  fork: boolean
+  description?: string
+  language?: string
+  pushedAt?: string
+  /** Already followed in the target organisation. */
+  tracked: boolean
+}
+
+export interface BulkAddInput {
+  accountId: string
+  /** Existing project, or null for none. Ignored when `newProjectName` is set. */
+  projectId?: string | null
+  /** Create (or reuse, by name) a project for these repositories. */
+  newProjectName?: string
+  urls: string[]
+}
+
+export interface BulkAddResult {
+  added: number
+  projectId: string | null
+  skipped: Array<{ url: string; reason: string }>
+}

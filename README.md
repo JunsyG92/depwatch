@@ -9,6 +9,10 @@ dépendances, versions de runtime/framework et failles CVE de vos dépôts GitHu
 - **Projets** : à l'intérieur d'une organisation, regroupez vos dépôts par projet nommé (ex. « Site e-commerce » = front + API +
   admin) ; santé agrégée par projet, synchro par projet, dépôt déplaçable d'un projet à l'autre. Supprimer un projet garde
   ses dépôts (« Sans projet »).
+- **Import en masse** (bouton « Importer ») : listez tous les dépôts d'une organisation / d'un utilisateur GitHub ou d'un groupe
+  GitLab (sous-groupes inclus), filtrez, cochez (tout sélectionner, archivés et forks masquables, dépôts déjà suivis
+  signalés), ou collez une liste d'URL ; le tout peut être rangé dans un projet existant ou nouveau. Les dépôts privés
+  apparaissent avec un jeton enregistré pour le serveur. Les dépôts sont ensuite synchronisés en file d'attente (2 à la fois).
 - **Dépôts GitHub / GitLab** ajoutés à la main (URL https ou SSH, GitLab auto-hébergé pris en charge), avec **choix de la
   branche suivie** (liste des branches chargée depuis le dépôt ; vide = branche par défaut).
 - **Pull quotidien automatique** de la branche cible à l'heure choisie (rattrapé au lancement si l'ordinateur était éteint),
