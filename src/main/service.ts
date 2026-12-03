@@ -27,6 +27,7 @@ import { type GitAuth, listBranches, syncRepo } from './core/git'
 import { humanizeListError, listGithubOwnerRepos, listGitlabGroupRepos, parseOwnerUrl } from './core/remoteRepos'
 import type { CacheStore, Http } from './core/http'
 import { parseRepoUrl, tokenUser } from './core/repoUrl'
+import type { ReportInput } from './report/data'
 import { cleanSchedule, isLaunchSyncDue, isSyncDue, nextSlot } from './scheduler'
 import type { Store } from './store'
 
@@ -268,6 +269,20 @@ export class DepWatchService {
       s.gitlabHosts = [...new Set(patch.gitlabHosts.map((h) => String(h).trim().toLowerCase()).filter((h) => /^[\w.-]+$/.test(h)))]
     this.changed()
     return s
+  }
+
+  // ---------- client report ----------
+
+  /** Everything the PDF report needs for an organisation (or one of its projects). */
+  async reportInput(accountId: string, projectId?: string | null): Promise<Omit<ReportInput, 'options' | 'now'>> {
+    const account = this.state.accounts.find((a) => a.id === accountId)
+    if (!account) throw new Error('Organisation introuvable')
+    const project = projectId ? this.state.projects.find((p) => p.id === projectId && p.accountId === accountId) : undefined
+    if (projectId && !project) throw new Error('Projet introuvable')
+    const repos = this.state.repos.filter((r) => r.accountId === accountId && (!project || r.projectId === project.id))
+    if (!repos.length) throw new Error('Aucun dépôt à inclure dans le rapport')
+    const items = await Promise.all(repos.map(async (repo) => ({ repo, status: this.state.status[repo.id], report: await this.getReport(repo.id) })))
+    return { account, project, projects: this.state.projects.filter((p) => p.accountId === accountId), items }
   }
 
   // ---------- deployments (GitHub Actions) ----------

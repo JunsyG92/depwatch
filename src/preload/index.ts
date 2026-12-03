@@ -28,6 +28,7 @@ const api: DepWatchApi = {
   setToken: (host, token) => call('token:set', host, token),
   clearCache: () => call('cache:clear'),
   testNotification: () => call('notify:test'),
+  exportReport: (options) => call('report:export', options),
   openExternal: (url) => call('open:external', url),
   hideWindow: () => call('window:hide'),
   onState: (cb) => {

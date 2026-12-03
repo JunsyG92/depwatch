@@ -6,12 +6,13 @@ import { plural } from '../lib/format'
 import { AddRepoModal } from './AddRepoModal'
 import { Analytics } from './Analytics'
 import { ImportReposModal } from './ImportReposModal'
+import { ReportModal } from './ReportModal'
 import { ProjectGroups } from './ProjectGroups'
 import { ConfirmModal, Empty, PromptModal, useApi } from './ui'
 
 export function AccountView({ state, accountId, go }: { state: AppState; accountId: string; go: (v: View) => void }) {
   const api = useApi()
-  const [modal, setModal] = useState<'add' | 'import' | 'project' | 'rename' | 'delete' | null>(null)
+  const [modal, setModal] = useState<'add' | 'import' | 'report' | 'project' | 'rename' | 'delete' | null>(null)
   const account = state.accounts.find((a) => a.id === accountId)
   if (!account) return null
   const repos = state.repos.filter((r) => r.accountId === accountId)
@@ -39,6 +40,9 @@ export function AccountView({ state, accountId, go }: { state: AppState; account
           <button className="btn" disabled={busy || !repos.length} onClick={() => void api(window.depwatch.syncAll(accountId), 'Synchronisation lancée')}>
             <><Icon name="refresh" /> Tout synchroniser</>
           </button>
+          <button className="btn" disabled={!repos.length} onClick={() => setModal('report')} title="Rapport PDF pour la direction et les équipes non techniques">
+            <Icon name="file" /> Rapport PDF
+          </button>
           <button className="btn" onClick={() => setModal('import')}>
             <Icon name="download" /> Importer
           </button>
@@ -62,6 +66,7 @@ export function AccountView({ state, accountId, go }: { state: AppState; account
         </Empty>
       )}
       {modal === 'add' && <AddRepoModal state={state} accountId={accountId} onClose={() => setModal(null)} />}
+      {modal === 'report' && <ReportModal state={state} accountId={accountId} onClose={() => setModal(null)} />}
       {modal === 'import' && <ImportReposModal state={state} accountId={accountId} onClose={() => setModal(null)} />}
       {modal === 'project' && (
         <PromptModal

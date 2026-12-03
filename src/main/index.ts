@@ -1,6 +1,8 @@
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   BrowserWindow,
+  dialog,
   Menu,
   Notification,
   Tray,
@@ -16,6 +18,9 @@ import {
 import { worstGrade } from '@shared/health'
 import type { Result, Settings } from '@shared/types'
 import { gitVersion } from './core/git'
+import { buildReportData } from './report/data'
+import { renderReportHtml } from './report/html'
+import { htmlToPdf } from './report/pdf'
 import { createHttp } from './core/http'
 import { parseRepoUrl } from './core/repoUrl'
 import { Secrets, secureStorageAvailable } from './secrets'
@@ -325,6 +330,33 @@ function registerIpc(): void {
   handle('token:set', (host: unknown, token: unknown) => {
     secrets.set(str(host, 'hôte'), token === null ? null : str(token, 'jeton'))
     broadcast()
+  })
+  handle('report:export', async (opts: unknown) => {
+    const o = (opts ?? {}) as Record<string, unknown>
+    const options = {
+      accountId: str(o.accountId, 'organisation'),
+      projectId: o.projectId === null || o.projectId === undefined ? null : str(o.projectId, 'projet'),
+      annex: o.annex === true,
+      preparedBy: typeof o.preparedBy === 'string' ? o.preparedBy.trim().slice(0, 120) : undefined
+    }
+    const input = await service.reportInput(options.accountId, options.projectId)
+    const data = buildReportData({ ...input, options, now: new Date() })
+    const stamp = new Date().toISOString().slice(0, 10)
+    const safe = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '')
+    const fileName = `Rapport-sante-${safe(input.project ? `${input.account.name}-${input.project.name}` : input.account.name) || 'client'}-${stamp}.pdf`
+    // Test hook: write straight into a folder, without dialog.
+    const testDir = process.env.DEPWATCH_REPORT_DIR
+    let target: string | undefined
+    if (testDir) target = join(testDir, fileName)
+    else {
+      const r = await dialog.showSaveDialog(win!, { title: 'Enregistrer le rapport', defaultPath: join(app.getPath('documents'), fileName), filters: [{ name: 'PDF', extensions: ['pdf'] }] })
+      target = r.canceled ? undefined : r.filePath
+    }
+    if (!target) return { saved: false }
+    const pdf = await htmlToPdf(renderReportHtml(data), `Rapport de santé applicative · ${data.client}`)
+    await writeFile(target, pdf.data)
+    if (!testDir) void shell.openPath(target)
+    return { saved: true, path: target, pages: pdf.pages }
   })
   handle('notify:test', () => notify('DepWatch', 'Les notifications fonctionnent.'))
   handle('cache:clear', () => cache.clear())

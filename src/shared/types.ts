@@ -348,3 +348,22 @@ export interface BulkAddResult {
   projectId: string | null
   skipped: Array<{ url: string; reason: string }>
 }
+
+// ---------- client report (PDF) ----------
+
+export interface ReportOptions {
+  accountId: string
+  /** Limit the report to one project of the organisation. */
+  projectId?: string | null
+  /** Append the technical annex (vulnerability and outdated-component lists). */
+  annex: boolean
+  /** Shown on the cover, e.g. "Équipe technique — Mathieu". */
+  preparedBy?: string
+}
+
+export interface ReportExportResult {
+  /** false when the user closed the save dialog. */
+  saved: boolean
+  path?: string
+  pages?: number
+}

@@ -1,4 +1,4 @@
-import type { AppState, HealthGrade, HistoryPoint, Project, RepoConfig, Severity } from '@shared/types'
+import type { AppState, HealthGrade, HistoryPoint, Project, RepoConfig, Severity } from './types'
 
 export interface Rollup {
   repos: number

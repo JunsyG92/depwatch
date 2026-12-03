@@ -1,6 +1,8 @@
 import type {
   Account,
   AddRepoInput,
+  ReportExportResult,
+  ReportOptions,
   BulkAddInput,
   BulkAddResult,
   RemoteRepo,
@@ -43,6 +45,7 @@ export interface DepWatchApi {
   setToken(host: string, token: string | null): Promise<Result<void>>
   clearCache(): Promise<Result<void>>
   testNotification(): Promise<Result<void>>
+  exportReport(options: ReportOptions): Promise<Result<ReportExportResult>>
   openExternal(url: string): Promise<Result<void>>
   hideWindow(): Promise<Result<void>>
   onState(cb: (state: AppState) => void): () => void

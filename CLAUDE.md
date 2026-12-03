@@ -19,12 +19,19 @@ npm run scan -- <url|chemin>     # analyse CLI (NODE_USE_ENV_PROXY=1 derrière u
 npm run build && xvfb-run -a -s "-screen 0 1600x1000x24" npm run e2e -- <url...>   # captures dans .e2e/
 npm run build && DEPWATCH_NODE_FETCH=1 xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/e2e-deploy.cjs   # recherche + analytics + déploiement (faux GitHub)
 npm run build && DEPWATCH_NODE_FETCH=1 xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/e2e-import.cjs   # import en masse (faux GitHub de 130 dépôts)
+npm run build && DEPWATCH_NODE_FETCH=1 xvfb-run -a -s "-screen 0 1600x1000x24" node scripts/e2e-report.cjs   # export du rapport PDF (vrais dépôts publics)
 ```
 
 ## Déploiement
 - Jamais de déclenchement sans confirmation explicite dans l'UI (modale) ; le moteur n'appelle `dispatchWorkflow` que via `deploy:run`.
 - `DEPWATCH_GITHUB_API=http://127.0.0.1:PORT` redirige l'API GitHub **vers la boucle locale uniquement** (e2e : `scripts/e2e-deploy.cjs`,
   faux serveur GitHub ; aucun vrai workflow n'est lancé ; `e2e-import.cjs` l'utilise aussi pour lister une organisation).
+
+## Rapport PDF
+- `src/main/report/` : `data.ts` (données en langage métier, pur), `html.ts` (HTML autonome : CSS + SVG en ligne, **tout texte passe par `esc()`**,
+  aucune ressource externe, CSP stricte), `pdf.ts` (fenêtre cachée Electron, JavaScript désactivé, `printToPDF`).
+- Aperçu sans Electron : `npx tsx --tsconfig tsconfig.node.json scripts/report-preview.ts out.html` (jeu de données fictif `tests/report-fixture.ts`).
+- E2E : `scripts/e2e-report.cjs` (`DEPWATCH_REPORT_DIR` écrit le PDF sans boîte de dialogue ; vérification avec `pdfinfo` / `pdftotext`).
 
 ## Pièges
 - Derrière un proxy TLS d'entreprise / sandbox, Chromium (`net.fetch`) peut refuser le certificat : `DEPWATCH_NODE_FETCH=1`

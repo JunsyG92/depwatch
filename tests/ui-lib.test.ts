@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { recordHistory } from '../src/main/service'
 import type { AppState, RepoConfig, RepoStatus, ReportSummary } from '../src/shared/types'
-import { accountAnalytics, rollup, trend } from '../src/renderer/src/lib/analytics'
+import { accountAnalytics, rollup, trend } from '../src/shared/analytics'
 import { searchRepos } from '../src/renderer/src/lib/search'
 
 const none = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 }

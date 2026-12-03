@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { AppState, HealthGrade, Severity } from '@shared/types'
 import type { View } from '../App'
-import { type TrendPoint, accountAnalytics, totalVulns } from '../lib/analytics'
+import { type TrendPoint, accountAnalytics, totalVulns } from '@shared/analytics'
 import { dateOnly, plural } from '../lib/format'
 import { Icon } from './icons'
 import { GradeBadge, GradeDot, SeverityBadge } from './ui'

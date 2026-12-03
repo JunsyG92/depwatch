@@ -26,6 +26,11 @@ dépendances, versions de runtime/framework et failles CVE de vos dépôts GitHu
 - **Veille CVE** : chaque analyse interroge OSV.dev (GitHub Security Advisories, NVD, PyPA, RustSec, Go…) ; gravité,
   score CVSS, version corrigée ; **une seule notification récapitulative par synchronisation** quand de nouvelles failles apparaissent (seuil de gravité
   réglable, failles confirmées uniquement).
+- **Rapport PDF pour la direction** (bouton « Rapport PDF » sur un client ou un projet) : document A4 pour des lecteurs non
+  techniques : niveau de risque global (faible → critique), score, graphiques (répartition de la santé, failles par gravité,
+  évolution), « ce que cela signifie pour votre activité », actions recommandées avec délais indicatifs, état de chaque
+  application en feux tricolores, calendrier de fin de support, glossaire ; annexe technique en option. Généré localement
+  (aucune donnée envoyée), le nom du préparateur est mémorisé.
 - **Recherche** : barre en haut (`Ctrl/⌘ + K`) pour retrouver un dépôt par nom, projet, client, branche, runtime ou framework.
 - **Analytics par client et par projet** : santé moyenne, failles par gravité, dépendances à mettre à jour, fins de vie,
   pulls en retard, évolution sur 30 jours (historique quotidien), dépôts à traiter en priorité, tableau comparatif par projet.

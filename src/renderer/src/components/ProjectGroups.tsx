@@ -6,6 +6,7 @@ import { plural } from '../lib/format'
 import { AddRepoModal } from './AddRepoModal'
 import { Icon } from './icons'
 import { ImportReposModal } from './ImportReposModal'
+import { ReportModal } from './ReportModal'
 import { RepoTable } from './RepoTable'
 import { ConfirmModal, GradeBadge, PromptModal, useApi } from './ui'
 
@@ -50,7 +51,7 @@ export function ProjectGroups({
 }) {
   const api = useApi()
   const groups = groupRepos(state, accountId)
-  const [modal, setModal] = useState<{ kind: 'rename' | 'delete' | 'add' | 'import'; project: Project } | null>(null)
+  const [modal, setModal] = useState<{ kind: 'rename' | 'delete' | 'add' | 'import' | 'report'; project: Project } | null>(null)
   const hasProjects = groups.some((g) => g.project)
 
   // No project yet: a single plain table, as before.
@@ -73,6 +74,9 @@ export function ProjectGroups({
                 <span className="project__actions">
                   <button className="btn ghost small" onClick={() => setModal({ kind: 'add', project: g.project! })}>
                     <Icon name="plus" /> Dépôt
+                  </button>
+                  <button className="btn ghost small" disabled={!g.repos.length} onClick={() => setModal({ kind: 'report', project: g.project! })}>
+                    <Icon name="file" /> Rapport
                   </button>
                   <button className="btn ghost small" onClick={() => setModal({ kind: 'import', project: g.project! })}>
                     <Icon name="download" /> Importer
@@ -121,6 +125,9 @@ export function ProjectGroups({
             await api(window.depwatch.deleteProject(modal.project.id))
           }}
         />
+      )}
+      {modal?.kind === 'report' && (
+        <ReportModal state={state} accountId={accountId} projectId={modal.project.id} onClose={() => setModal(null)} />
       )}
       {modal?.kind === 'import' && (
         <ImportReposModal state={state} accountId={accountId} projectId={modal.project.id} onClose={() => setModal(null)} />
