@@ -5,13 +5,17 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { createHttp, memoryCache } from '../src/main/core/http'
 import { DepWatchService } from '../src/main/service'
 import { Store } from '../src/main/store'
+import { flushStores, trackStore } from './helpers'
 import type { RepoConfig } from '../src/shared/types'
 
 const dir = mkdtempSync(join(tmpdir(), 'depwatch-svc-'))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(async () => {
+  await flushStores()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 function setup() {
-  const store = new Store(join(dir, String(Math.random())))
+  const store = trackStore(new Store(join(dir, String(Math.random()))))
   const service = new DepWatchService({
     store,
     cache: memoryCache(),

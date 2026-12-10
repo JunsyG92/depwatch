@@ -1,6 +1,7 @@
 import type {
   Account,
   AddRepoInput,
+  GhCliStatus,
   ReportExportResult,
   ReportOptions,
   BulkAddInput,
@@ -45,6 +46,8 @@ export interface DepWatchApi {
   setToken(host: string, token: string | null): Promise<Result<void>>
   clearCache(): Promise<Result<void>>
   testNotification(): Promise<Result<void>>
+  ghStatus(): Promise<Result<GhCliStatus>>
+  ghRefresh(): Promise<Result<void>>
   exportReport(options: ReportOptions): Promise<Result<ReportExportResult>>
   openExternal(url: string): Promise<Result<void>>
   hideWindow(): Promise<Result<void>>

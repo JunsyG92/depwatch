@@ -1556,3 +1556,18 @@ input[type='checkbox'] {
 .schedule__launch {
   margin: 4px 0 8px;
 }
+
+/* ---------- GitHub CLI ---------- */
+
+.gh-status {
+  padding: 4px 0 2px;
+}
+
+.gh-status.is-off {
+  opacity: 0.55;
+}
+
+.gh-hosts {
+  margin: 4px 0 10px;
+  padding-left: 18px;
+}

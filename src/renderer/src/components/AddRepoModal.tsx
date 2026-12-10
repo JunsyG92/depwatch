@@ -179,6 +179,21 @@ export function AddRepoModal({
               Enregistrer et réessayer
             </button>
           </div>
+          {!host.includes('gitlab') && (
+            <p className="muted small">
+              Ou, si GitHub CLI est installé : lancez <code>gh auth login</code> dans un terminal, puis{' '}
+              <button
+                className="link-btn"
+                onClick={async () => {
+                  await window.depwatch.ghRefresh()
+                  await loadBranches()
+                }}
+              >
+                réessayez
+              </button>
+              {state.settings.useGhCli ? '' : ' (activez d’abord « Utiliser GitHub CLI » dans les Réglages)'}.
+            </p>
+          )}
         </div>
       )}
       <p className="muted small">

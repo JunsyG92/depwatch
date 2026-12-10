@@ -76,7 +76,7 @@ export function humanizeGitError(stderr: string): string {
   const forHost = host ? ` pour ${host}` : ''
   // GitHub answers "could not read Username" (and 404) for a private repository requested without credentials.
   if (/could not read Username|terminal prompts disabled|Repository not found|does not appear to be a git repository/i.test(stderr))
-    return `Dépôt privé ou introuvable : vérifiez l'URL ou ajoutez un jeton d'accès${forHost} (Réglages › Jetons d'accès).`
+    return `Dépôt privé ou introuvable : vérifiez l'URL ou ajoutez un jeton d'accès${forHost} (Réglages › Jetons d'accès)${host && /github/.test(host) ? ', ou connectez GitHub CLI avec « gh auth login »' : ''}.`
   if (/Authentication failed|HTTP Basic: Access denied|403|401|Invalid username or password/i.test(stderr))
     return `Accès refusé : le jeton d'accès${forHost} est absent, expiré ou n'a pas accès à ce dépôt (Réglages › Jetons d'accès).`
   if (/couldn't find remote ref|Remote branch .* not found/i.test(stderr)) return `Branche introuvable sur le dépôt distant. (${lastLine(stderr)})`

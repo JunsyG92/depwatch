@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AppState, Schedule, Settings } from '@shared/types'
+import type { AppState, GhCliStatus, Schedule, Settings } from '@shared/types'
 import { prettyShortcut } from '../lib/format'
 import { DAYS, SCHEDULE_PRESETS, describeSchedule, sameSchedule } from '../lib/schedule'
 import { Icon } from './icons'
@@ -42,6 +42,19 @@ export function SettingsView({ state }: { state: AppState }) {
   const [gitlabHosts, setGitlabHosts] = useState(s.gitlabHosts.join(', '))
   const [removeHost, setRemoveHost] = useState<string | null>(null)
   useEffect(() => setGitlabHosts(s.gitlabHosts.join(', ')), [s.gitlabHosts])
+
+  const [gh, setGh] = useState<GhCliStatus | null>(null)
+  const [ghBusy, setGhBusy] = useState(false)
+  const loadGh = async (refresh = false) => {
+    setGhBusy(true)
+    if (refresh) await window.depwatch.ghRefresh()
+    const r = await window.depwatch.ghStatus()
+    setGhBusy(false)
+    if (r.ok) setGh(r.value)
+  }
+  useEffect(() => {
+    void loadGh()
+  }, [s.useGhCli, state.tokens.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const update = (patch: Parameters<typeof window.depwatch.updateSettings>[0], msg = 'Réglage enregistré') =>
     void api(window.depwatch.updateSettings(patch), msg)
@@ -297,6 +310,53 @@ export function SettingsView({ state }: { state: AppState }) {
               Enregistrer
             </button>
           </div>
+        </div>
+      </section>
+
+      <section className="card pad">
+        <h3>GitHub CLI (gh)</h3>
+        <div className="setting">
+          <div>
+            <div className="strong">Utiliser GitHub CLI quand aucun jeton n’est enregistré</div>
+            <div className="muted small">
+              Si vous êtes connecté avec <code>gh auth login</code>, DepWatch demande à gh son jeton au moment voulu (dépôts privés, import d’une
+              organisation, déploiements). Rien n’est copié ni enregistré par DepWatch ; un jeton saisi ci-dessus reste prioritaire.
+            </div>
+          </div>
+          <input type="checkbox" checked={s.useGhCli} onChange={(e) => update({ useGhCli: e.target.checked })} />
+        </div>
+        <div className={`gh-status ${s.useGhCli ? '' : 'is-off'}`}>
+          {!gh ? (
+            <span className="muted small">Recherche de gh…</span>
+          ) : !gh.available ? (
+            <p className="small warn-text">
+              gh n’a pas été trouvé sur cet ordinateur. Installez GitHub CLI (cli.github.com), lancez <code>gh auth login</code> dans un terminal, puis
+              cliquez sur « Vérifier à nouveau ».
+            </p>
+          ) : (
+            <>
+              <p className="small muted">gh {gh.version ?? ''} détecté.</p>
+              <ul className="gh-hosts">
+                {gh.hosts.map((h) => (
+                  <li key={h.host} className="small">
+                    <strong>{h.host}</strong> —{' '}
+                    {h.storedToken ? (
+                      <span className="muted">jeton enregistré dans DepWatch (utilisé en priorité)</span>
+                    ) : h.connected ? (
+                      <span className="good-text">connecté{h.login ? ` en tant que @${h.login}` : ''}</span>
+                    ) : (
+                      <span className="warn-text">
+                        non connecté : lancez <code>gh auth login{h.host !== 'github.com' ? ` --hostname ${h.host}` : ''}</code>
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <button className="btn small" disabled={ghBusy} onClick={() => void loadGh(true)}>
+            {ghBusy ? 'Vérification…' : 'Vérifier à nouveau'}
+          </button>
         </div>
       </section>
 

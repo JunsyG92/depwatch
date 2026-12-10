@@ -17,6 +17,7 @@ import {
 } from 'electron'
 import { worstGrade } from '@shared/health'
 import type { Result, Settings } from '@shared/types'
+import { GhCli } from './core/ghCli'
 import { gitVersion } from './core/git'
 import { buildReportData } from './report/data'
 import { renderReportHtml } from './report/html'
@@ -26,6 +27,9 @@ import { parseRepoUrl } from './core/repoUrl'
 import { Secrets, secureStorageAvailable } from './secrets'
 import { DepWatchService } from './service'
 import { FileCache, Store } from './store'
+
+// No Chromium background downloads (component updater): DepWatch only calls the services it documents.
+app.commandLine.appendSwitch('disable-component-update')
 
 // Isolated profile for tests / multiple instances.
 if (process.env.DEPWATCH_USER_DATA) app.setPath('userData', process.env.DEPWATCH_USER_DATA)
@@ -65,6 +69,7 @@ function start(): void {
     // DEPWATCH_NODE_FETCH=1 switches to Node's fetch (tests behind an intercepting proxy).
     http: createHttp(process.env.DEPWATCH_NODE_FETCH === '1' ? (url, init) => fetch(url, init) : (url, init) => net.fetch(url, init)),
     getToken: (host) => secrets.get(host),
+    gh: new GhCli(),
     notify: (title, body, repoId) => notify(title, body, repoId),
     onChange: () => broadcast()
   })
@@ -358,6 +363,8 @@ function registerIpc(): void {
     if (!testDir) void shell.openPath(target)
     return { saved: true, path: target, pages: pdf.pages }
   })
+  handle('gh:status', () => service.ghCliStatus())
+  handle('gh:refresh', () => service.refreshGhCli())
   handle('notify:test', () => notify('DepWatch', 'Les notifications fonctionnent.'))
   handle('cache:clear', () => cache.clear())
   handle('open:external', (url: unknown) => openExternal(str(url, 'url')))

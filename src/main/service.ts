@@ -9,6 +9,7 @@ import type {
   DeployInfo,
   DeployRequest,
   DeployRun,
+  GhCliStatus,
   HistoryPoint,
   Vulnerability,
   Project,
@@ -36,6 +37,8 @@ export interface ServiceDeps {
   cache: CacheStore
   http: Http
   getToken(host: string): string | undefined
+  /** GitHub CLI fallback (optional). */
+  gh?: { info(): Promise<{ path?: string; version?: string }>; token(host: string): Promise<string | undefined>; reset(): void }
   notify(title: string, body: string, repoId?: string): void
   onChange(): void
 }
@@ -139,15 +142,48 @@ export class DepWatchService {
 
   // ---------- repositories ----------
 
-  private authFor(host: string, provider: RepoConfig['provider']): GitAuth | undefined {
-    const token = this.d.getToken(host)
+  /** Stored token first; for GitHub hosts without one, the token of GitHub CLI when that option is on. */
+  private async tokenFor(host: string, provider: RepoConfig['provider']): Promise<string | undefined> {
+    const stored = this.d.getToken(host)
+    if (stored) return stored
+    if (provider !== 'github' || !this.state.settings.useGhCli || !this.d.gh) return undefined
+    return this.d.gh.token(host)
+  }
+
+  private async authFor(host: string, provider: RepoConfig['provider']): Promise<GitAuth | undefined> {
+    const token = await this.tokenFor(host, provider)
     return token ? { host, user: tokenUser(provider), token } : undefined
+  }
+
+  /** What the Settings screen shows about GitHub CLI (never the token itself). */
+  async ghCliStatus(): Promise<GhCliStatus> {
+    const enabled = this.state.settings.useGhCli
+    const info = this.d.gh ? await this.d.gh.info() : {}
+    const hosts = [...new Set(['github.com', ...this.state.repos.filter((r) => r.provider === 'github').map((r) => r.host)])]
+    const out: GhCliStatus = { enabled, available: !!info.path, version: info.version, hosts: [] }
+    for (const host of hosts) {
+      const storedToken = !!this.d.getToken(host)
+      const token = info.path && this.d.gh ? await this.d.gh.token(host) : undefined
+      let login: string | undefined
+      if (token)
+        login = await this.d.http
+          .json<{ login?: string }>(`${apiBase(host)}/user`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' } })
+          .then((u) => u.login)
+          .catch(() => undefined)
+      out.hosts.push({ host, storedToken, connected: !!token, login })
+    }
+    return out
+  }
+
+  /** After `gh auth login` / `gh auth logout` in a terminal. */
+  refreshGhCli(): void {
+    this.d.gh?.reset()
   }
 
   async listBranches(url: string): Promise<BranchList> {
     const parsed = parseRepoUrl(url, this.state.settings.gitlabHosts)
     if (!parsed) throw new Error('URL de dépôt invalide')
-    return listBranches(parsed.url, parsed.ssh ? undefined : this.authFor(parsed.host, parsed.provider))
+    return listBranches(parsed.url, parsed.ssh ? undefined : await this.authFor(parsed.host, parsed.provider))
   }
 
   /** Validates and registers a repository without saving / queueing (callers do that once). */
@@ -186,7 +222,7 @@ export class DepWatchService {
     if (!this.state.accounts.some((a) => a.id === accountId)) throw new Error('Organisation introuvable')
     const ref = parseOwnerUrl(ownerUrl, this.state.settings.gitlabHosts)
     if (!ref) throw new Error("Adresse non reconnue. Exemples : https://github.com/acme, acme, https://gitlab.com/groupe/sous-groupe")
-    const token = this.d.getToken(ref.host)
+    const token = await this.tokenFor(ref.host, ref.provider)
     let raw
     try {
       raw = ref.provider === 'gitlab' ? await listGitlabGroupRepos(this.d.http, ref.host, ref.owner, token) : await listGithubOwnerRepos(this.d.http, ref.host, ref.owner, token)
@@ -262,7 +298,7 @@ export class DepWatchService {
       if (!['critical', 'high', 'medium', 'low'].includes(patch.notifyMinSeverity)) throw new Error('Gravité invalide')
       s.notifyMinSeverity = patch.notifyMinSeverity
     }
-    for (const k of ['autoSync', 'notifications', 'launchAtLogin', 'includeDevDependencies'] as const)
+    for (const k of ['autoSync', 'notifications', 'launchAtLogin', 'includeDevDependencies', 'useGhCli'] as const)
       if (typeof patch[k] === 'boolean') s[k] = patch[k]
     if (typeof patch.shortcut === 'string') s.shortcut = patch.shortcut.trim().slice(0, 64)
     if (Array.isArray(patch.gitlabHosts))
@@ -287,13 +323,13 @@ export class DepWatchService {
 
   // ---------- deployments (GitHub Actions) ----------
 
-  private gh(id: string): GhRepo {
+  private async gh(id: string): Promise<GhRepo> {
     const repo = this.repo(id)
     if (repo.provider !== 'github')
       throw new Error("Le déclenchement de workflows est disponible pour GitHub Actions uniquement (GitLab CI : pas encore pris en charge).")
-    const token = this.d.getToken(repo.host)
+    const token = await this.tokenFor(repo.host, repo.provider)
     if (!token)
-      throw new Error(`Aucun jeton enregistré pour ${repo.host} : ajoutez-en un dans les Réglages (« Actions : Read and write », ou portée repo pour un jeton classique).`)
+      throw new Error(`Aucun jeton pour ${repo.host} : ajoutez-en un dans les Réglages (« Actions : Read and write », ou portée repo pour un jeton classique), ou connectez GitHub CLI avec « gh auth login ».`)
     return { base: apiBase(repo.host), slug: repo.name, token }
   }
 
@@ -306,7 +342,7 @@ export class DepWatchService {
   }
 
   async deployInfo(id: string): Promise<DeployInfo> {
-    const r = this.gh(id)
+    const r = await this.gh(id)
     const refs = await this.gh_(() => listGithubRefs(this.d.http, r))
     const ref = refs.defaultBranch ?? this.state.status[id]?.resolvedBranch ?? 'main'
     const workflows = await this.gh_(() => dispatchableWorkflows(this.d.http, r, ref))
@@ -315,7 +351,7 @@ export class DepWatchService {
 
   async deployInputs(id: string, path: string, ref: string) {
     if (!WORKFLOW_PATH.test(path)) throw new Error('Chemin de workflow invalide')
-    const r = this.gh(id)
+    const r = await this.gh(id)
     cleanBranch(ref)
     const text = await this.gh_(() => fetchWorkflowFile(this.d.http, r, path, ref))
     return parseDispatchInputs(text) ?? []
@@ -323,7 +359,7 @@ export class DepWatchService {
 
   /** Explicit user action only: the renderer asks for confirmation before calling this. */
   async deployRun(id: string, req: DeployRequest): Promise<void> {
-    const r = this.gh(id)
+    const r = await this.gh(id)
     const ref = cleanBranch(req.ref)
     if (!ref) throw new Error('Choisissez une branche ou un tag')
     if (!Number.isInteger(req.workflowId) || req.workflowId <= 0) throw new Error('Workflow invalide')
@@ -333,8 +369,8 @@ export class DepWatchService {
     await this.gh_(() => dispatchWorkflow(this.d.http, r, req.workflowId, ref, Object.fromEntries(entries)))
   }
 
-  deployRuns(id: string, workflowId?: number): Promise<DeployRun[]> {
-    const r = this.gh(id)
+  async deployRuns(id: string, workflowId?: number): Promise<DeployRun[]> {
+    const r = await this.gh(id)
     return this.gh_(() => listRuns(this.d.http, r, workflowId))
   }
 
@@ -402,7 +438,7 @@ export class DepWatchService {
     this.changed()
     try {
       const parsed = parseRepoUrl(repo.url, this.state.settings.gitlabHosts)
-      const auth = parsed?.ssh ? undefined : this.authFor(repo.host, repo.provider)
+      const auth = parsed?.ssh ? undefined : await this.authFor(repo.host, repo.provider)
       const res = await syncRepo(this.d.store.repoDir(id), repo.url, repo.branch, MANIFEST_PATTERNS, auth)
       st.lastPullAt = new Date().toISOString()
       st.lastPullOk = true

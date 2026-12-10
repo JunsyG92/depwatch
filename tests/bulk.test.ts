@@ -6,6 +6,7 @@ import { type FetchFn, createHttp, memoryCache } from '../src/main/core/http'
 import { listGithubOwnerRepos, listGitlabGroupRepos, parseOwnerUrl } from '../src/main/core/remoteRepos'
 import { DepWatchService } from '../src/main/service'
 import { Store } from '../src/main/store'
+import { flushStores, trackStore } from './helpers'
 
 const gh = (n: number, prefix = 'acme') => ({ full_name: `${prefix}/r${n}`, clone_url: `https://github.com/${prefix}/r${n}.git`, private: n % 2 === 0, archived: n === 3, fork: false, language: 'PHP', pushed_at: '2026-01-01T00:00:00Z' })
 
@@ -73,11 +74,14 @@ describe('listing', () => {
 })
 
 const dir = mkdtempSync(join(tmpdir(), 'depwatch-bulk-'))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(async () => {
+  await flushStores()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 function setup(routes: FetchFn = async () => new Response('[]')) {
   const service = new DepWatchService({
-    store: new Store(join(dir, String(Math.random()))),
+    store: trackStore(new Store(join(dir, String(Math.random())))),
     cache: memoryCache(),
     http: createHttp(routes),
     getToken: () => undefined,

@@ -229,6 +229,8 @@ export interface Settings {
   includeDevDependencies: boolean
   /** Self-hosted GitLab hosts, e.g. ["gitlab.acme.io"]. */
   gitlabHosts: string[]
+  /** Without a stored token for a GitHub host, use the one of GitHub CLI (`gh auth token`). */
+  useGhCli: boolean
 }
 
 export const DEFAULT_SCHEDULE: Schedule = { days: [0, 1, 2, 3, 4, 5, 6], times: ['08:00'], runOnLaunch: true }
@@ -241,7 +243,8 @@ export const DEFAULT_SETTINGS: Settings = {
   notifyMinSeverity: 'high',
   launchAtLogin: false,
   includeDevDependencies: true,
-  gitlabHosts: []
+  gitlabHosts: [],
+  useGhCli: true
 }
 
 export interface AppState {
@@ -366,4 +369,21 @@ export interface ReportExportResult {
   saved: boolean
   path?: string
   pages?: number
+}
+
+// ---------- GitHub CLI ----------
+
+export interface GhCliStatus {
+  enabled: boolean
+  /** gh found on this computer. */
+  available: boolean
+  version?: string
+  hosts: Array<{
+    host: string
+    /** A token is stored in DepWatch for this host: gh is not used for it. */
+    storedToken: boolean
+    /** gh returned a token for this host. */
+    connected: boolean
+    login?: string
+  }>
 }

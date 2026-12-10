@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { createHttp, memoryCache } from '../src/main/core/http'
 import { DepWatchService, digestNotification, newConfirmedVulns } from '../src/main/service'
 import { Store } from '../src/main/store'
+import { flushStores, trackStore } from './helpers'
 import type { AnalysisReport, Dependency, RepoConfig, Severity, Vulnerability } from '../src/shared/types'
 
 const vuln = (id: string, severity: Severity, aliases: string[] = []): Vulnerability => ({ id, aliases, summary: '', severity, url: '', fixed: {} })
@@ -57,14 +58,17 @@ describe('digest notification', () => {
 })
 
 const dir = mkdtempSync(join(tmpdir(), 'depwatch-notify-'))
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(async () => {
+  await flushStores()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 function service(extra: (d: string) => void = () => undefined) {
   const d = join(dir, String(Math.random()))
   extra(d)
   const sent: Array<{ title: string; body: string; repoId?: string }> = []
   const s = new DepWatchService({
-    store: new Store(d), cache: memoryCache(), http: createHttp(async () => new Response('{}')), getToken: () => undefined,
+    store: trackStore(new Store(d)), cache: memoryCache(), http: createHttp(async () => new Response('{}')), getToken: () => undefined,
     notify: (title, body, repoId) => void sent.push({ title, body, repoId }), onChange: () => undefined
   })
   return { s, sent }
