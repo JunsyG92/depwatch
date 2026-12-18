@@ -310,9 +310,16 @@ export class DepWatchService {
   // ---------- client report ----------
 
   /** Everything the PDF report needs for an organisation (or one of its projects). */
-  async reportInput(accountId: string, projectId?: string | null): Promise<Omit<ReportInput, 'options' | 'now'>> {
+  async reportInput(accountId: string, projectId?: string | null, repoId?: string | null): Promise<Omit<ReportInput, 'options' | 'now'>> {
     const account = this.state.accounts.find((a) => a.id === accountId)
     if (!account) throw new Error('Organisation introuvable')
+    if (repoId) {
+      const repo = this.state.repos.find((r) => r.id === repoId && r.accountId === accountId)
+      if (!repo) throw new Error('Dépôt introuvable')
+      const items = [{ repo, status: this.state.status[repo.id], report: await this.getReport(repo.id) }]
+      const project = this.state.projects.find((p) => p.id === repo.projectId)
+      return { account, project, repo, projects: this.state.projects.filter((p) => p.accountId === accountId), items }
+    }
     const project = projectId ? this.state.projects.find((p) => p.id === projectId && p.accountId === accountId) : undefined
     if (projectId && !project) throw new Error('Projet introuvable')
     const repos = this.state.repos.filter((r) => r.accountId === accountId && (!project || r.projectId === project.id))

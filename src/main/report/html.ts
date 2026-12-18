@@ -347,7 +347,7 @@ export function renderReportHtml(d: ReportData): string {
 <section class="cover">
   <div>
     <div class="brand"><i></i> DepWatch · Rapport de santé applicative</div>
-    <h1>Santé et risques<br>de vos applications</h1>
+    <h1>Santé et risques<br>${c.apps === 1 ? 'de votre application' : 'de vos applications'}</h1>
     <div class="client">${esc(d.client)}</div>
     <div class="meta">${esc(d.scopeLabel)} · Analyse du ${esc(date)}${d.preparedBy ? `<br>Préparé par ${esc(d.preparedBy)}` : ''}</div>
   </div>
@@ -364,7 +364,7 @@ export function renderReportHtml(d: ReportData): string {
 <div class="break"></div>
 <h2 style="margin-top:0">Synthèse</h2>
 <div class="kpis">
-  ${kpi(String(c.analyzed), plural(c.analyzed, 'application analysée', 'applications analysées'), C.ink, c.notAnalyzed ? `${c.notAnalyzed} non analysée${c.notAnalyzed > 1 ? 's' : ''}` : 'sur ' + c.apps + ' suivies')}
+  ${kpi(String(c.analyzed), plural(c.analyzed, 'application analysée', 'applications analysées'), C.ink, c.notAnalyzed ? `${c.notAnalyzed} non analysée${c.notAnalyzed > 1 ? 's' : ''}` : `sur ${c.apps} suivie${c.apps > 1 ? 's' : ''}`)}
   ${kpi(String(graveCount), 'failles graves (critiques + élevées)', graveCount ? (c.vulns.critical ? C.critical : C.orange) : C.good, `${totalVulns} faille${totalVulns > 1 ? 's' : ''} au total`)}
   ${kpi(String(c.eolApps), plural(c.eolApps, 'application avec logiciel non supporté', 'applications avec logiciel non supporté'), c.eolApps ? C.critical : C.good)}
   ${kpi(String(c.major), plural(c.major, 'composant très en retard', 'composants très en retard'), c.major ? C.warning : C.good, `${c.outdated} mise${c.outdated > 1 ? 's' : ''} à jour disponible${c.outdated > 1 ? 's' : ''}`)}

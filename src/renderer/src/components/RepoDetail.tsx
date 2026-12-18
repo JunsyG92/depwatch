@@ -6,6 +6,7 @@ import { Icon } from './icons'
 import { DEFAULT_FILTER, type DepFilter, depWorstSeverity, filterDeps, vulnRows } from '../lib/deps'
 import { dateOnly, dateTime, plural, relativeTime } from '../lib/format'
 import { Deploy } from './Deploy'
+import { ReportModal } from './ReportModal'
 import { ConfirmModal, Empty, GradeBadge, PromptModal, SeverityBadge, Spinner, UpdateBadge, VulnCounts, useApi } from './ui'
 
 type Tab = 'vulns' | 'deps' | 'runtimes' | 'files' | 'deploy'
@@ -24,7 +25,7 @@ export function RepoDetail({ state, repoId, go }: { state: AppState; repoId: str
   const [report, setReport] = useState<AnalysisReport | undefined>()
   const [tab, setTab] = useState<Tab>('vulns')
   const [filter, setFilter] = useState<DepFilter>(DEFAULT_FILTER)
-  const [modal, setModal] = useState<'branch' | 'delete' | null>(null)
+  const [modal, setModal] = useState<'branch' | 'delete' | 'report' | null>(null)
 
   // Reload the report whenever a new analysis finished.
   useEffect(() => {
@@ -104,6 +105,9 @@ export function RepoDetail({ state, repoId, go }: { state: AppState; repoId: str
           </div>
         </div>
         <div className="header-actions">
+          <button className="btn" disabled={!report} title={report ? 'Rapport PDF de cette application' : 'Disponible après la première analyse'} onClick={() => setModal('report')}>
+            <Icon name="file" /> Rapport PDF
+          </button>
           <button className="btn ghost" onClick={() => setModal('branch')}>
             Changer de branche
           </button>
@@ -376,6 +380,7 @@ export function RepoDetail({ state, repoId, go }: { state: AppState; repoId: str
           onSubmit={async (b) => (await api(window.depwatch.updateRepo(repoId, { branch: b || null }))) !== undefined}
         />
       )}
+      {modal === 'report' && <ReportModal state={state} accountId={repo.accountId} repoId={repoId} onClose={() => setModal(null)} />}
       {modal === 'delete' && (
         <ConfirmModal
           title="Retirer le dépôt"

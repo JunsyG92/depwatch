@@ -14,7 +14,20 @@ function remembered(): string {
 }
 
 /** Export a PDF report of the organisation (or one project), written for a non-technical reader. */
-export function ReportModal({ state, accountId, projectId, onClose }: { state: AppState; accountId: string; projectId?: string | null; onClose: () => void }) {
+export function ReportModal({
+  state,
+  accountId,
+  projectId,
+  repoId,
+  onClose
+}: {
+  state: AppState
+  accountId: string
+  projectId?: string | null
+  /** Report about this repository only. */
+  repoId?: string | null
+  onClose: () => void
+}) {
   const toast = useToast()
   const account = state.accounts.find((a) => a.id === accountId)
   const projects = state.projects.filter((p) => p.accountId === accountId).sort((a, b) => a.name.localeCompare(b.name))
@@ -23,7 +36,8 @@ export function ReportModal({ state, accountId, projectId, onClose }: { state: A
   const [preparedBy, setPreparedBy] = useState(remembered())
   const [busy, setBusy] = useState(false)
 
-  const repos = state.repos.filter((r) => r.accountId === accountId && (!scope || r.projectId === scope))
+  const single = repoId ? state.repos.find((r) => r.id === repoId) : undefined
+  const repos = single ? [single] : state.repos.filter((r) => r.accountId === accountId && (!scope || r.projectId === scope))
   const analyzed = repos.filter((r) => state.status[r.id]?.summary).length
 
   const generate = async () => {
@@ -33,7 +47,7 @@ export function ReportModal({ state, accountId, projectId, onClose }: { state: A
     } catch {
       /* storage unavailable: not essential */
     }
-    const r = await window.depwatch.exportReport({ accountId, projectId: scope || null, annex, preparedBy: preparedBy.trim() || undefined })
+    const r = await window.depwatch.exportReport({ accountId, projectId: single ? null : scope || null, repoId: single?.id ?? null, annex, preparedBy: preparedBy.trim() || undefined })
     setBusy(false)
     if (!r.ok) return toast(r.error, 'error')
     if (r.value.saved) {
@@ -44,7 +58,7 @@ export function ReportModal({ state, accountId, projectId, onClose }: { state: A
 
   return (
     <Modal
-      title={`Rapport PDF — ${account?.name ?? ''}`}
+      title={`Rapport PDF — ${single ? single.name : (account?.name ?? '')}`}
       onClose={onClose}
       footer={
         <>
@@ -61,7 +75,12 @@ export function ReportModal({ state, accountId, projectId, onClose }: { state: A
         Un document clair pour la direction et les équipes non techniques : niveau de risque, graphiques, actions recommandées, état de chaque
         application et calendrier de fin de support. Il s'appuie sur la dernière analyse de chaque dépôt.
       </p>
-      {projects.length > 0 && (
+      {single && (
+        <p className="small">
+          Périmètre : <strong>{single.name}</strong> (cette application uniquement)
+        </p>
+      )}
+      {!single && projects.length > 0 && (
         <label className="field">
           <span>Périmètre</span>
           <select value={scope} onChange={(e) => setScope(e.target.value)}>

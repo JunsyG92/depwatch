@@ -59,6 +59,23 @@ describe('report data', () => {
     expect(r.apps.map((a) => a.name).sort()).toEqual(['dubois/hr-portal', 'dubois/hr-reports'])
   })
 
+  it('limits the report to a single application', () => {
+    const input = fixtureInput()
+    const item = input.items.find((i) => i.repo.name === 'dubois/payments')!
+    const r = buildReportData({ ...input, repo: item.repo, items: [item] })
+    expect(r.scopeLabel).toBe('Application « dubois/payments »')
+    expect(r.counts.apps).toBe(1)
+    expect(r.projects).toEqual([])
+    expect(r.apps.map((a) => a.name)).toEqual(['dubois/payments'])
+    expect(r.annex?.map((a) => a.name)).toEqual(['dubois/payments'])
+    const html = renderReportHtml(r)
+    expect(html).toContain('de votre application')
+    expect(html).not.toContain('Vue par projet')
+    const clean = input.items.find((i) => i.repo.name === 'dubois/hr-reports')!
+    for (const rt of clean.report!.runtimes) rt.eol = { ...rt.eol!, eolFrom: '2031-01-01', isEol: false }
+    expect(buildReportData({ ...input, repo: clean.repo, items: [clean] }).verdict).toMatch(/^Votre application est globalement en bon état/)
+  })
+
   it('maps counts to a risk level', () => {
     const base = { apps: 3, analyzed: 3, grades: { good: 3, warning: 0, critical: 0, unknown: 0 }, vulns: { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 }, possible: 0, eolApps: 0, outdated: 0, major: 0, notAnalyzed: 0 }
     expect(riskLevel(base)).toBe('low')

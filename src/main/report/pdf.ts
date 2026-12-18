@@ -24,7 +24,7 @@ export async function htmlToPdf(html: string, footerLabel: string): Promise<PdfR
     show: false,
     width: 900,
     height: 1200,
-    webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true }
+    webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: false }
   })
   try {
     await writeFile(file, html, 'utf8')

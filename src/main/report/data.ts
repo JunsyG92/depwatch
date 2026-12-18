@@ -25,6 +25,8 @@ export const RISK_LABEL: Record<RiskLevel, string> = {
 export interface ReportInput {
   account: Account
   project?: Project
+  /** Report about a single application. */
+  repo?: RepoConfig
   projects: Project[]
   items: Array<{ repo: RepoConfig; status?: RepoStatus; report?: AnalysisReport }>
   options: ReportOptions
@@ -129,25 +131,25 @@ export function riskLevel(c: ReportData['counts']): RiskLevel {
   return 'low'
 }
 
-export function verdict(risk: RiskLevel): string {
+export function verdict(risk: RiskLevel, single = false): string {
   switch (risk) {
     case 'low':
-      return 'Vos applications sont globalement en bon état. Aucune faille de sécurité connue ne nécessite d’action urgente.'
+      return `${single ? 'Votre application est globalement en bon état' : 'Vos applications sont globalement en bon état'}. Aucune faille de sécurité connue ne nécessite d’action urgente.`
     case 'moderate':
-      return 'Vos applications sont globalement saines, mais plusieurs points de maintenance méritent d’être planifiés pour éviter qu’ils ne deviennent des risques.'
+      return `${single ? 'Votre application est globalement saine' : 'Vos applications sont globalement saines'}, mais plusieurs points de maintenance méritent d’être planifiés pour éviter qu’ils ne deviennent des risques.`
     case 'high':
       return 'Des risques importants ont été identifiés (failles de sécurité sérieuses et/ou logiciels qui ne sont plus mis à jour par leurs éditeurs). Un plan d’action est recommandé dans les prochaines semaines.'
     case 'critical':
       return 'Des failles de sécurité critiques ont été détectées. Elles peuvent être exploitées par des personnes malveillantes : une correction rapide est fortement recommandée.'
     default:
-      return 'Aucune application n’a pu être analysée pour le moment.'
+      return single ? 'L’application n’a pas encore pu être analysée.' : 'Aucune application n’a pu être analysée pour le moment.'
   }
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
 
 export function buildReportData(input: ReportInput): ReportData {
-  const { account, project, items, options, now } = input
+  const { account, project, repo: singleRepo, items, options, now } = input
   const repos = items.map((i) => i.repo)
   const status: Record<string, RepoStatus> = {}
   for (const i of items) if (i.status) status[i.repo.id] = i.status
@@ -344,16 +346,17 @@ export function buildReportData(input: ReportInput): ReportData {
 
   return {
     client: account.name,
-    scopeLabel: project ? `Projet « ${project.name} »` : 'Ensemble du client',
+    scopeLabel: singleRepo ? `Application « ${singleRepo.name} »` : project ? `Projet « ${project.name} »` : 'Ensemble du client',
     generatedAt: now.toISOString(),
     preparedBy: options.preparedBy?.trim() || undefined,
     risk,
-    verdict: verdict(risk),
+    verdict: verdict(risk, !!singleRepo),
     score: r.avgScore,
     grade: r.grade,
     counts,
     trend: trend(repos, status),
-    projects,
+    // A single application has no project breakdown.
+    projects: singleRepo ? [] : projects,
     apps,
     support,
     actions,

@@ -358,6 +358,8 @@ export interface ReportOptions {
   accountId: string
   /** Limit the report to one project of the organisation. */
   projectId?: string | null
+  /** Limit the report to a single repository (takes precedence over projectId). */
+  repoId?: string | null
   /** Append the technical annex (vulnerability and outdated-component lists). */
   annex: boolean
   /** Shown on the cover, e.g. "Équipe technique — Mathieu". */

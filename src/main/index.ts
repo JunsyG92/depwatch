@@ -12,6 +12,7 @@ import {
   nativeImage,
   nativeTheme,
   net,
+  session,
   shell,
   type IpcMainInvokeEvent
 } from 'electron'
@@ -58,6 +59,8 @@ let secrets: Secrets
 let service: DepWatchService
 
 function start(): void {
+  // No spell checker: it would download Hunspell dictionaries from Google servers (not a documented DepWatch call).
+  session.defaultSession.setSpellCheckerEnabled(false)
   app.setAppUserModelId('io.depwatch.app')
   store = new Store(app.getPath('userData'))
   cache = new FileCache(join(app.getPath('userData'), 'cache.json'))
@@ -341,14 +344,20 @@ function registerIpc(): void {
     const options = {
       accountId: str(o.accountId, 'organisation'),
       projectId: o.projectId === null || o.projectId === undefined ? null : str(o.projectId, 'projet'),
+      repoId: o.repoId === null || o.repoId === undefined ? null : str(o.repoId, 'dépôt'),
       annex: o.annex === true,
       preparedBy: typeof o.preparedBy === 'string' ? o.preparedBy.trim().slice(0, 120) : undefined
     }
-    const input = await service.reportInput(options.accountId, options.projectId)
+    const input = await service.reportInput(options.accountId, options.projectId, options.repoId)
     const data = buildReportData({ ...input, options, now: new Date() })
     const stamp = new Date().toISOString().slice(0, 10)
     const safe = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '')
-    const fileName = `Rapport-sante-${safe(input.project ? `${input.account.name}-${input.project.name}` : input.account.name) || 'client'}-${stamp}.pdf`
+    const scopeName = input.repo
+      ? `${input.account.name}-${input.repo.name.split('/').pop() ?? input.repo.name}`
+      : input.project
+        ? `${input.account.name}-${input.project.name}`
+        : input.account.name
+    const fileName = `Rapport-sante-${safe(scopeName) || 'client'}-${stamp}.pdf`
     // Test hook: write straight into a folder, without dialog.
     const testDir = process.env.DEPWATCH_REPORT_DIR
     let target: string | undefined
